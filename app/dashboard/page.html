@@ -46,6 +46,8 @@
     </div>
   </header>
 
+  <section class="process-bar" id="process-bar" aria-label="Analysis process" hidden></section>
+
   <main id="main">
     <div class="run-head" id="run-head"><div class="empty">Loading analysis…</div></div>
 
@@ -120,10 +122,16 @@
             <span class="meta" id="draft-question-status" role="status"></span>
           </div>
           <p class="meta" id="draft-question-model">Loading the saved model assignment...</p>
-          <p class="meta">Draft only. Nothing is approved or collected until you confirm Gate 1 below.</p>
+          <p class="meta">Draft only. Nothing is approved or collected until you confirm the research plan below.</p>
 
         <section id="generated-plan" aria-labelledby="generated-plan-title" hidden>
-          <div class="section-head"><h2 id="generated-plan-title">Your research plan</h2><span class="meta" id="generated-plan-meta"></span></div>
+          <div class="section-head">
+            <h2 id="generated-plan-title">Your research plan</h2>
+            <div class="plan-head-actions">
+              <span class="meta" id="generated-plan-meta"></span>
+              <button class="btn-link" id="btn-review-intent" type="button">Continue to approval ↓</button>
+            </div>
+          </div>
           <p class="meta prose">Edit the questions and their paired Seerist searches before approval. Expand a thesis connection to review the reasoning.</p>
           <ol id="generated-plan-questions" class="plan-question-list"></ol>
           <details class="drawer" id="plan-details">
@@ -145,15 +153,18 @@
           </div>
             </div>
           </details>
-          <div class="btn-row">
-            <button class="btn-secondary" id="btn-review-intent" type="button">Refresh summary</button>
-            <span class="meta fail" id="intent-problem" role="status"></span>
-          </div>
         </section>
 
         <section id="approval-review" hidden aria-labelledby="approval-title">
-          <div class="section-head"><h2 id="approval-title">Gate 1 — Approve the research plan</h2><button class="btn-link" id="btn-edit-intent" type="button">Edit</button></div>
+          <div class="section-head"><h2 id="approval-title">Approve the research plan</h2><button class="btn-link" id="btn-edit-intent" type="button">Edit thesis</button></div>
+          <p class="meta prose">Confirm the plan below to record human approval and launch automated collection, quote verification, synthesis, and memo writing.</p>
           <div id="approval-summary"></div>
+          <div class="field approval-analyst-row" id="approval-analyst-row" hidden>
+            <label for="in-approval-analyst">Your analyst ID</label>
+            <input id="in-approval-analyst" type="text" placeholder="Enter your ID or initials to approve" autocomplete="off" spellcheck="false">
+            <span class="hint">Required to record who approved this research plan.</span>
+          </div>
+          <p class="meta fail" id="intent-problem" role="status" hidden></p>
           <label class="check"><input type="checkbox" id="approve-confirm"> <span id="approve-confirm-text">I approve this scope, question and these requirements.</span></label>
           <div class="btn-row">
             <button class="btn-primary" id="btn-approve-collect" type="button" disabled>Approve plan &amp; generate memo</button>
