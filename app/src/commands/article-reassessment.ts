@@ -21,10 +21,16 @@ type Authorization = {
   approvedBy: string;
   approvedAt: string;
   reason: string;
-  promptPolicyVersion: "question-relevance-prompt-v2";
+  promptPolicyVersion: "question-relevance-prompt-v2" | "question-relevance-prompt-v3";
   maxFetches: 0;
   maxModelCalls: 1;
   admission: "controller-relevant-only";
+};
+
+const POLICY_RANK: Record<string, number> = {
+  "question-relevance-prompt-v1": 1,
+  "question-relevance-prompt-v2": 2,
+  "question-relevance-prompt-v3": 3
 };
 
 const readBinding = (value: unknown): SourceArtifactLineage => {
@@ -48,7 +54,8 @@ const validateAuthorization = (value: unknown, now: string): Authorization => {
       typeof value.reason !== "string" || !value.reason.trim() || value.reason.length > 2000 ||
       typeof value.approvedAt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(value.approvedAt) ||
       !Number.isFinite(Date.parse(value.approvedAt)) || Date.parse(value.approvedAt) > Date.parse(now) ||
-      value.promptPolicyVersion !== "question-relevance-prompt-v2" ||
+      (value.promptPolicyVersion !== "question-relevance-prompt-v2" &&
+        value.promptPolicyVersion !== "question-relevance-prompt-v3") ||
       value.maxFetches !== 0 || value.maxModelCalls !== 1 || value.admission !== "controller-relevant-only") {
     throw new Error("Invalid or unapproved article reassessment authorization.");
   }
@@ -69,12 +76,14 @@ const loadAuthorization = async (root: string, path: string, now: string) => {
   const admission = await loadRssRunArtifact(root, authorization.previousAdmission.artifactRef);
   const originalPath = resolve(root, authorization.runId, "article-admissions", authorization.sourceItemId,
     "article-admission-result.json");
+  const prevRank = POLICY_RANK[previous.checked.promptPolicyVersion] ?? 99;
+  const nextRank = POLICY_RANK[authorization.promptPolicyVersion] ?? 0;
   if (!isDeepStrictEqual(previous.artifact.binding, authorization.capture) ||
       !isDeepStrictEqual(previous.assessment.binding, authorization.previousAssessment) ||
       !isDeepStrictEqual(admission.binding, authorization.previousAdmission) ||
       resolve(authorization.previousAdmission.artifactRef) !== originalPath ||
       previous.capture.runId !== authorization.runId || previous.capture.id !== authorization.sourceItemId ||
-      previous.checked.promptPolicyVersion !== "question-relevance-prompt-v1" ||
+      prevRank >= nextRank ||
       previous.assessed.assessment.verdict === "relevant" ||
       !rssRecord(admission.value) || admission.value.schemaVersion !== "local-article-admission-result-v1" ||
       admission.value.runId !== authorization.runId || admission.value.itemId !== authorization.sourceItemId ||
@@ -85,7 +94,7 @@ const loadAuthorization = async (root: string, path: string, now: string) => {
       typeof admission.value.decidedAt !== "string" ||
       !Number.isFinite(Date.parse(admission.value.decidedAt)) ||
       Date.parse(authorization.approvedAt) < Date.parse(admission.value.decidedAt)) {
-    throw new Error("Reassessment must bind the original completed nonpositive v1 admission.");
+    throw new Error("Reassessment must bind the original completed nonpositive prior-policy admission.");
   }
   return { artifact, authorization, previous };
 };
@@ -99,7 +108,7 @@ export const prepareArticleReassessment = async (root: string, path: string) => 
     sourceDocumentArtifactRef: previous.checked.sourceDocumentArtifactRef,
     sourceDocumentArtifactSha256: previous.checked.sourceDocumentArtifactSha256,
     sourceLimitations: previous.checked.sourceLimitations
-  });
+  }, authorization.promptPolicyVersion);
   if (!created.ok) throw new Error(created.error);
   const requestPath = resolve(dirname(previous.request.binding.artifactRef), "..", created.value.id,
     "question-relevance-request.json");
@@ -144,7 +153,7 @@ export const loadArticleReassessment = async (root: string, path: string) => {
   const checked = validateQuestionRelevanceRequest(request.value);
   const expected = createQuestionRelevanceRequest({
     ...loaded.previous.checked, preparedAt: prepared.value.preparedAt
-  });
+  }, authorization.promptPolicyVersion);
   if (!checked.ok || !expected.ok || !isDeepStrictEqual(checked.value, expected.value) ||
       !isDeepStrictEqual(request.binding, prepared.value.request) || lock.value.requestId !== checked.value.id ||
       lock.value.preparedAt !== checked.value.preparedAt ||

@@ -32,6 +32,14 @@ import {
   unwrapStrictArray
 } from "../synthesis/proposal.js";
 import type { BuiltClaim, SynthesisBuildRecord } from "../synthesis/types.js";
+import type { OrganizationalContextPack } from "../context/org-context.js";
+import {
+  projectMemoOrganizationalImplications,
+  validateMemoOrganizationalImplications,
+  verifyOrgRelevanceLineage,
+  type MemoOrganizationalImplications,
+  type OrganizationalRelevanceRecord
+} from "../context/org-relevance.js";
 import {
   keyJudgementPolicyFromStandard,
   memoStandardForWriter,
@@ -161,6 +169,7 @@ export type BoundedWriterRequest = {
   approvedQuestion: ArtifactBinding;
   approvedScope: ArtifactBinding | null;
   memoStandard: ArtifactBinding;
+  orgRelevanceRecord?: ArtifactBinding;
   claims: Array<{
     alias: string;
     claimId: string;
@@ -193,6 +202,7 @@ export type BoundedWriterRequest = {
   }>;
   requiredOmissions: Array<{ requirementId: string; reason: string }>;
   memoContext?: WriterMemoContext;
+  organizationalImplications?: MemoOrganizationalImplications;
   derivedSourcingSummary: string;
   derivedLimitations: string[];
   standard: MemoStandardForWriter;
@@ -263,9 +273,11 @@ export type MemoDocument = {
     provisionalAdjudication?: ArtifactBinding;
     adjudication?: ArtifactBinding;
     keyJudgementRecord?: ArtifactBinding;
+    orgRelevanceRecord?: ArtifactBinding;
     approvedQuestion: ArtifactBinding;
     memoStandard: ArtifactBinding;
   };
+  organizationalImplications?: MemoOrganizationalImplications;
   bluf: MemoStatement[];
   keyJudgments: Array<{
     statement: MemoStatement;
@@ -681,6 +693,11 @@ const executiveWriterPrompt = (
     "Ground every single statement strictly in the provided adjudicated claims (`claims` aliases). Never invent facts, actors, dates, incidents, attributions, or confidence levels beyond the provided claims.",
     "Do not emit `key-judgments` statements; fixed Key Judgements are bound separately and rendered automatically under `## Key Judgements`.",
     "Never mention internal workflow terms, claim aliases (such as c01), requirement IDs (such as ir-01), confidence parentheticals, calibration verdicts, or source-limitation counters inside statement `text`; reference aliases only in `claims`.",
+    ...(request.organizationalImplications
+      ? [
+          `When \`organizationalRelevance\` is provided, a dedicated "Implications for ${request.organizationalImplications.organizationName}" callout box is rendered automatically from governed context cards. You may weave natural, high-level ${request.organizationalImplications.organizationName} context into \`bluf\` or \`analysis\` ONLY when \`overallRelevance\` is \`direct\` or \`indirect\`, citing the matching \`claimAliases\`; never claim unverified internal asset state as confirmed fact.`
+        ]
+      : []),
     ...request.standard.styleGuidance,
     "Return a JSON object `{ \"statements\": [...] }` only. Unknown fields are rejected."
   ].join("\n"),
@@ -732,6 +749,26 @@ const executiveWriterPrompt = (
         }))
       })),
       ...(competingHypotheses.length > 0 ? { competingHypotheses } : {}),
+      ...(request.organizationalImplications
+        ? {
+            organizationalRelevance: {
+              organizationName: request.organizationalImplications.organizationName,
+              overallRelevance: request.organizationalImplications.overallRelevance,
+              headline: request.organizationalImplications.headline,
+              pathways: request.organizationalImplications.pathways.map((pathway) => ({
+                relevance: pathway.relevance,
+                category: pathway.category,
+                horizon: pathway.horizon,
+                statement: pathway.statement,
+                mechanism: pathway.mechanism,
+                contextCards: pathway.contextCards.map((card) => card.title),
+                claimAliases: pathway.claimIds
+                  .map((claimId) => request.claims.find((claim) => claim.claimId === claimId)?.alias)
+                  .filter((alias): alias is string => Boolean(alias))
+              }))
+            }
+          }
+        : {}),
       intelligenceGaps: request.requiredGaps.map((gap) => ({
         requirement: request.memoContext.requirementTexts[gap.irId] ?? gap.irId,
         disposition: gap.disposition
@@ -765,6 +802,11 @@ export const createBoundedWriterRequest = (input: {
   standard: MemoStandard;
   standardArtifact: ArtifactBinding;
   memoContext?: Partial<Pick<WriterMemoContext, "title" | "audience" | "purpose" | "requirementTexts">>;
+  orgRelevance?: {
+    record: OrganizationalRelevanceRecord;
+    binding: ArtifactBinding;
+    contextPack: OrganizationalContextPack;
+  };
   preparedAt: string;
   wordBudget?: boolean;
 }): Result<BoundedWriterRequest, WriterError> => {
@@ -777,7 +819,14 @@ export const createBoundedWriterRequest = (input: {
     input.questionArtifact,
     input.standardArtifact
   ].map(readArtifactBinding);
-  if (!preparedAt || bindings.some((binding) => !binding)) {
+  const orgRelevanceBinding = input.orgRelevance
+    ? readArtifactBinding(input.orgRelevance.binding)
+    : undefined;
+  if (
+    !preparedAt ||
+    bindings.some((binding) => !binding) ||
+    (input.orgRelevance && !orgRelevanceBinding)
+  ) {
     return err("INVALID_ARTIFACT_BINDING");
   }
   if (
@@ -997,6 +1046,45 @@ export const createBoundedWriterRequest = (input: {
         }
       : undefined;
   const resolvedClaimIdSet = new Set(resolvedClaims.map((entry) => entry.claimId));
+  let projectedOrgImplications: MemoOrganizationalImplications | undefined;
+  if (input.orgRelevance) {
+    if (
+      !verifyOrgRelevanceLineage(input.orgRelevance.record, {
+        runId: input.buildRecord.runId,
+        build: bindings[0]!,
+        challenge: bindings[1]!,
+        adjudication: bindings[2]!,
+        question: bindings[4]!,
+        scope: approvedScopeBinding(input.question)
+      })
+    ) {
+      return err("WRITER_INPUT_MISMATCH");
+    }
+    const nonRejectedClaimIds = new Set(
+      input.buildRecord.synthesis.claims
+        .filter((claim) => {
+          const decided = adjudicationByClaim.get(claim.id);
+          return (
+            decided !== undefined &&
+            decided.status !== "rejected" &&
+            claim.confidence.level !== "unknown" &&
+            claim.confidenceCeiling !== "unknown"
+          );
+        })
+        .map((claim) => claim.id)
+    );
+    const candidateProjection = projectMemoOrganizationalImplications(
+      input.orgRelevance.record,
+      input.orgRelevance.contextPack
+    );
+    if (
+      !candidateProjection.ok ||
+      !validateMemoOrganizationalImplications(candidateProjection.value, nonRejectedClaimIds)
+    ) {
+      return err("WRITER_INPUT_MISMATCH");
+    }
+    projectedOrgImplications = candidateProjection.value;
+  }
   const competingHypotheses =
     standardForWriter.version === 4
       ? alternatives
@@ -1023,6 +1111,7 @@ export const createBoundedWriterRequest = (input: {
     approvedQuestion: bindings[4]!,
     approvedScope: approvedScopeBinding(input.question),
     memoStandard: bindings[5]!,
+    ...(orgRelevanceBinding ? { orgRelevanceRecord: orgRelevanceBinding } : {}),
     claims: resolvedClaims,
     keyJudgements: keyJudgements.filter(
       (judgement): judgement is NonNullable<typeof judgement> =>
@@ -1036,6 +1125,7 @@ export const createBoundedWriterRequest = (input: {
       (omission) => ({ ...omission })
     ),
     ...(normalizedMemoContext ? { memoContext: normalizedMemoContext } : {}),
+    ...(projectedOrgImplications ? { organizationalImplications: projectedOrgImplications } : {}),
     derivedSourcingSummary: boundedSourceSummary(input.buildRecord),
     derivedLimitations: [
       ...boundedDerivedLimitations(
@@ -1162,7 +1252,19 @@ export const validateBoundedWriterRequest = (
        !readArtifactBinding(value.editorialRevision.decision) ||
        !nonEmptyString(value.editorialRevision.parentMemoId) ||
        !Number.isSafeInteger(value.editorialRevision.parentVersion) || Number(value.editorialRevision.parentVersion) < 1 ||
-       !nonEmptyString(value.editorialRevision.feedback) || !nonEmptyString(value.editorialRevision.previousDraft)))
+       !nonEmptyString(value.editorialRevision.feedback) || !nonEmptyString(value.editorialRevision.previousDraft))) ||
+    ((value.orgRelevanceRecord !== undefined) !== (value.organizationalImplications !== undefined)) ||
+    (value.orgRelevanceRecord !== undefined &&
+      (!readArtifactBinding(value.orgRelevanceRecord) ||
+       !validateMemoOrganizationalImplications(
+         value.organizationalImplications,
+         new Set(
+           value.claims
+             .filter(isRecord)
+             .map((claim) => String(claim.claimId ?? ""))
+             .filter(Boolean)
+         )
+       )))
   ) {
     return err("INVALID_WRITER_REQUEST");
   }
@@ -1217,6 +1319,11 @@ export const recordWriterResponse = (input: {
   keyJudgementRecord?: KeyJudgementRecord;
   question: ApprovedResearchQuestion;
   standard: WriterStandard;
+  orgRelevance?: {
+    record: OrganizationalRelevanceRecord;
+    binding: ArtifactBinding;
+    contextPack: OrganizationalContextPack;
+  };
   revalidationAuthorisation?: ArtifactBinding;
   supersedesMemoId?: string;
   recordedAt: string;
@@ -1244,10 +1351,24 @@ export const recordWriterResponse = (input: {
   ) {
     return err("INVALID_ARTIFACT_BINDING");
   }
+  const expectedOrgProjection = input.orgRelevance
+    ? projectMemoOrganizationalImplications(
+        input.orgRelevance.record,
+        input.orgRelevance.contextPack
+      )
+    : undefined;
   if (
     boundedRequest &&
     (!input.keyJudgementRecord ||
-      input.adjudication.adjudicationStatus !== "performed")
+      input.adjudication.adjudicationStatus !== "performed" ||
+      Boolean(boundedRequest.orgRelevanceRecord) !== Boolean(input.orgRelevance) ||
+      (input.orgRelevance &&
+        (!expectedOrgProjection ||
+          !expectedOrgProjection.ok ||
+          canonicalJson(readArtifactBinding(input.orgRelevance.binding)) !==
+            canonicalJson(boundedRequest.orgRelevanceRecord) ||
+          canonicalJson(expectedOrgProjection.value) !==
+            canonicalJson(boundedRequest.organizationalImplications))))
   ) {
     return err("WRITER_INPUT_MISMATCH");
   }
@@ -1335,6 +1456,9 @@ export const recordWriterResponse = (input: {
     "sourcing-summary-derived",
     "plain-provisional-and-synthetic-limitations",
     "information-cutoff-present",
+    ...(memo.organizationalImplications
+      ? ["organizational-implications-dual-lineage-verified"]
+      : []),
     "maxWords" in input.standard.limits ? "word-limit-and-prohibited-patterns" : "prohibited-patterns"
   ].map((check) => ({ check, status: "pass" as const }));
   const verification: MemoVerification = {
@@ -1593,6 +1717,9 @@ const composeWriterMemo = (input: Pick<Parameters<typeof recordWriterResponse>[0
           challengeRecord: input.request.challengeRecord,
           adjudication: boundedRequest.adjudication,
           keyJudgementRecord: boundedRequest.keyJudgementRecord,
+          ...(boundedRequest.orgRelevanceRecord
+            ? { orgRelevanceRecord: boundedRequest.orgRelevanceRecord }
+            : {}),
           approvedQuestion: input.request.approvedQuestion,
           memoStandard: input.request.memoStandard
         }
@@ -1603,6 +1730,9 @@ const composeWriterMemo = (input: Pick<Parameters<typeof recordWriterResponse>[0
           approvedQuestion: input.request.approvedQuestion,
           memoStandard: input.request.memoStandard
         },
+    ...(boundedRequest?.organizationalImplications
+      ? { organizationalImplications: boundedRequest.organizationalImplications }
+      : {}),
     bluf: statements.filter((statement) => statement.section === "bluf"),
     keyJudgments,
     ...(input.standard.version >= 4
@@ -1730,6 +1860,39 @@ const renderExecutiveMemoMarkdown = (memo: MemoDocument): string => {
 
   if (memo.analysis.length > 0) {
     lines.push("", "## Assessment & Implications", ...renderProseParagraphs(memo.analysis, 3));
+  }
+
+  if (memo.organizationalImplications) {
+    const org = memo.organizationalImplications;
+    const relevanceLabel =
+      org.overallRelevance === "direct"
+        ? "Direct operational relevance"
+        : org.overallRelevance === "indirect"
+          ? "Indirect / plausible operational exposure"
+          : org.overallRelevance === "watch"
+            ? "Watch / Monitoring relevance"
+            : "No direct Vestas exposure identified";
+    lines.push(
+      "",
+      `## Implications for ${org.organizationName}`,
+      `**Exposure assessment:** ${relevanceLabel} — ${org.headline}`
+    );
+    if (org.pathways.length > 0) {
+      lines.push("");
+      for (const pathway of org.pathways) {
+        const citations = pathway.claimIds.map((id) => `[claim:${id}]`).join(" ");
+        const cardTitles = pathway.contextCards.map((card) => card.title).join("; ");
+        lines.push(
+          `- **${capitalizeLabel(pathway.relevance)} (${pathway.horizon} · ${cardTitles}):** ${pathway.statement} ${pathway.mechanism} ${citations}`
+        );
+      }
+    }
+    if (org.internalVerificationGaps.length > 0) {
+      lines.push("");
+      for (const gap of org.internalVerificationGaps) {
+        lines.push(`- *Verify internally:* ${gap}`);
+      }
+    }
   }
 
   if (memo.uncertainties.length > 0 || memo.gaps.length > 0) {

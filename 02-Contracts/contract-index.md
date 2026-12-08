@@ -22,6 +22,7 @@ Use this file as the index of active contracts. Historical retrieval contracts a
 16. [Version-bound memo review and publication decisions](memo-review-and-publication-decision.md)
 17. [Bounded editorial memo revision](bounded-memo-revision.md)
 18. [Approved memo standard pack](memo-standard-pack.md)
+19. [Organizational context pack & dual-lineage relevance](organizational-context-and-relevance.md)
 
 ## Retired acquisition contracts
 

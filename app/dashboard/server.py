@@ -21,7 +21,7 @@ from string import Template
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from . import auth, settings, rss, bounded_synthesis, memo_review, pipeline_runner
+from . import auth, context_pack, settings, rss, bounded_synthesis, memo_review, pipeline_runner
 from .model import RELEVANCE_REQUEST_PATH, ai_stage_for, build_run_view
 from .relevance_bridge import build_relevance_prompt, build_response, parse_model_answer
 from .scan import _fs_path, list_available_runs, read_artifact_text, resolve_inside_run, scan_run_directory
@@ -667,13 +667,21 @@ def _scope_proposal(payload: dict[str, Any], run_id: str) -> dict[str, Any]:
     end = fields["to"] + "T23:59:59.999Z" if len(fields["to"]) == 10 else fields["to"]
     if datetime.fromisoformat(start.replace("Z", "+00:00")) > datetime.fromisoformat(end.replace("Z", "+00:00")):
         raise ValueError("The scope time window is reversed.")
-    return {
+    proposal: dict[str, Any] = {
         "id": f"{run_id}-scope", "runId": run_id, "version": 1,
         **{key: {"value": fields[key], "origin": "human"} for key in ("purpose", "researchThesis", "threatTopic", "audience", "requestedOutput")},
         "geographies": {"value": geographies, "origin": "human"},
         "timeWindow": {"value": {"from": start, "to": end}, "origin": "human"},
         "status": "proposed",
     }
+    if "includeOrganizationalRelevance" in payload:
+        if not isinstance(payload["includeOrganizationalRelevance"], bool):
+            raise ValueError("includeOrganizationalRelevance must be a boolean.")
+        proposal["includeOrganizationalRelevance"] = {
+            "value": payload["includeOrganizationalRelevance"],
+            "origin": "human",
+        }
+    return proposal
 
 
 def _scope_matches(approved: dict[str, Any], proposal: dict[str, Any]) -> bool:
@@ -1624,6 +1632,12 @@ def _make_handler(run_dir: Path, run_id: str, cache_ms: int) -> type[BaseHTTPReq
                     "platform": sys.platform,
                 }, ensure_ascii=False))
                 return
+            if parsed.path == "/api/context-pack":
+                try:
+                    self._send(200, "application/json; charset=utf-8", json.dumps(context_pack.load_context_pack(runs_root), ensure_ascii=False))
+                except (OSError, ValueError) as exc:
+                    self._send(500, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+                return
             if parsed.path in ("/api/copilot-settings", "/api/copilot-models"):
                 try:
                     result = ({"settings": load_settings(runs_root), "workflow": WORKFLOW_STEPS} if parsed.path.endswith("settings")
@@ -1793,7 +1807,17 @@ def _make_handler(run_dir: Path, run_id: str, cache_ms: int) -> type[BaseHTTPReq
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in ("/api/action", "/api/settings/key", "/api/settings/key/remove", "/api/settings/check", "/api/settings/config", "/api/auth/start", "/api/auth/logout"):
+            if path not in (
+                "/api/action",
+                "/api/settings/key",
+                "/api/settings/key/remove",
+                "/api/settings/check",
+                "/api/settings/config",
+                "/api/context-pack",
+                "/api/context-pack/reset",
+                "/api/auth/start",
+                "/api/auth/logout",
+            ):
                 self._method_not_allowed()
                 return
             payload = self._read_post_payload()
@@ -1813,6 +1837,20 @@ def _make_handler(run_dir: Path, run_id: str, cache_ms: int) -> type[BaseHTTPReq
                 self._send(200, "application/json; charset=utf-8", json.dumps({"ok": True}), {
                     "Set-Cookie": f"{SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
                 })
+                return
+            if path in ("/api/context-pack", "/api/context-pack/reset"):
+                actor_id = authenticated["objectId"] if authenticated else str(payload.get("updatedBy") or "local-analyst")
+                try:
+                    result = (
+                        context_pack.reset_context_pack(runs_root)
+                        if path.endswith("/reset")
+                        else context_pack.save_context_pack(runs_root, payload, actor_id)
+                    )
+                    self._send(200, "application/json; charset=utf-8", json.dumps(result, ensure_ascii=False))
+                except ValueError as exc:
+                    self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+                except OSError:
+                    self._send(500, "application/json; charset=utf-8", json.dumps({"ok": False, "error": "Could not store the Vestas context pack on this computer."}, ensure_ascii=False))
                 return
             if path != "/api/action":
                 self._handle_settings_post(path, payload)

@@ -64,7 +64,8 @@ export const loadMemoDraft = async (root: string, runId: string, memoId: string,
     throw new Error("Only reconstructable writer v2 drafts support version-bound review; historical drafts remain read-only.");
   }
   const authority = { runId, build: parsed.value.buildRecord, challenge: parsed.value.challengeRecord,
-    adjudication: parsed.value.adjudication, question: parsed.value.approvedQuestion, standard: parsed.value.memoStandard };
+    adjudication: parsed.value.adjudication, question: parsed.value.approvedQuestion, standard: parsed.value.memoStandard,
+    ...(parsed.value.orgRelevanceRecord ? { orgRelevance: parsed.value.orgRelevanceRecord } : {}) };
   const input = await loadMemoInputs(root, authority);
   const selection = await reopenMemoRecord(root, "key-judgements", parsed.value.keyJudgementRecord, authority, input);
   const selected = validateKeyJudgementRecord(selection.record);

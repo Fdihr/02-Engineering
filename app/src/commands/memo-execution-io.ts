@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { ArtifactBinding } from "../modules/assurance/types.js";
 import { isRecord, readArtifactBinding } from "../modules/assurance/validators.js";
+import { validateOrganizationalContextPack } from "../modules/context/org-context.js";
+import { validateOrganizationalRelevanceRecord, verifyOrgRelevanceLineage } from "../modules/context/org-relevance.js";
 import { keyJudgementPolicyFromStandard, validateMemoStandard } from "../modules/memo/standard-v1.js";
 import { createBoundedWriterRequest, editorialWriterRequest, recordWriterResponse, validateBoundedWriterRequest,
   type EditorialRevision, type WriterMemoContext, type WriterRecord } from "../modules/memo/writer.js";
@@ -137,7 +139,9 @@ export const reserveManualMemo = async (root: string, runId: string) => {
 };
 
 export type MemoInputBindings = Pick<MemoAuthorization,
-  "runId" | "build" | "challenge" | "adjudication" | "question" | "standard">;
+  "runId" | "build" | "challenge" | "adjudication" | "question" | "standard"> & {
+  orgRelevance?: ArtifactBinding;
+};
 
 export const loadMemoInputs = async (root: string, authority: MemoInputBindings) => {
   const challenge = await loadChallengeRecordContext(root, authority.challenge.artifactRef);
@@ -162,7 +166,85 @@ export const loadMemoInputs = async (root: string, authority: MemoInputBindings)
     authority.question.artifactSha256, "Frozen question");
   const question = await loadRssQuestion(root, questionArtifact.binding.artifactRef, new Date().toISOString());
   if (question.runId !== authority.runId) throw new Error("Approved question belongs to another run.");
-  if (question.scopeApproval) await confine(question.scopeApproval);
+  let scopeRequiresOrgRelevance = false;
+  if (question.scopeApproval) {
+    await confine(question.scopeApproval);
+    const scopeArtifact = requireChecksum(
+      await loadRunArtifact(root, question.scopeApproval.artifactRef, "Approved scope"),
+      question.scopeApproval.artifactSha256,
+      "Approved scope"
+    );
+    const parsedScope = validateApprovedMemoScope(
+      {
+        ...(scopeArtifact.value as object),
+        artifactRef: scopeArtifact.binding.artifactRef,
+        artifactSha256: scopeArtifact.binding.artifactSha256
+      },
+      new Date().toISOString()
+    );
+    if (parsedScope.ok) {
+      scopeRequiresOrgRelevance = parsedScope.value.includeOrganizationalRelevance?.value === true;
+    }
+  }
+  const hasEligibleOrgClaims = challenge.build.record.synthesis.claims.some((claim) => {
+    const decided = adjudication.value.claims.find((entry) => entry.claimId === claim.id);
+    return (
+      decided !== undefined &&
+      decided.status !== "rejected" &&
+      claim.confidence.level !== "unknown" &&
+      claim.confidenceCeiling !== "unknown"
+    );
+  });
+  if (scopeRequiresOrgRelevance && hasEligibleOrgClaims && !authority.orgRelevance) {
+    throw new Error("Approved scope requires a completed organizational relevance assessment before memo drafting.");
+  }
+  let orgRelevance:
+    | {
+        record: ReturnType<typeof validateOrganizationalRelevanceRecord> extends { ok: true; value: infer R } | { ok: false } ? R : never;
+        binding: ArtifactBinding;
+        contextPack: ReturnType<typeof validateOrganizationalContextPack> extends { ok: true; value: infer P } | { ok: false } ? P : never;
+      }
+    | undefined;
+  if (authority.orgRelevance) {
+    await confine(authority.orgRelevance);
+    const orgArtifact = requireChecksum(
+      await loadRunArtifact(root, authority.orgRelevance.artifactRef, "Organizational relevance"),
+      authority.orgRelevance.artifactSha256,
+      "Frozen organizational relevance"
+    );
+    const parsedOrg = validateOrganizationalRelevanceRecord(orgArtifact.value);
+    if (!parsedOrg.ok) throw new Error("Organizational relevance record is invalid.");
+    const expectedScope = question.scopeApproval
+      ? { artifactRef: question.scopeApproval.artifactRef, artifactSha256: question.scopeApproval.artifactSha256 }
+      : null;
+    if (
+      !verifyOrgRelevanceLineage(parsedOrg.value, {
+        runId: authority.runId,
+        build: authority.build,
+        challenge: authority.challenge,
+        adjudication: authority.adjudication,
+        question: authority.question,
+        scope: expectedScope
+      })
+    ) {
+      throw new Error("Organizational relevance record does not match frozen synthesis and adjudication lineage.");
+    }
+    await confine(parsedOrg.value.request);
+    await confine(parsedOrg.value.rawResponse);
+    await confine(parsedOrg.value.contextPackSnapshot);
+    const packArtifact = requireChecksum(
+      await loadRunArtifact(root, parsedOrg.value.contextPackSnapshot.artifactRef, "Context pack snapshot"),
+      parsedOrg.value.contextPackSnapshot.artifactSha256,
+      "Frozen context pack snapshot"
+    );
+    const parsedPack = validateOrganizationalContextPack(packArtifact.value);
+    if (!parsedPack.ok) throw new Error("Frozen organizational context pack snapshot is invalid.");
+    orgRelevance = {
+      record: parsedOrg.value,
+      binding: orgArtifact.binding,
+      contextPack: parsedPack.value
+    };
+  }
   for (const note of challenge.build.envelope.sourceNotes) {
     await confine(note);
     const source = await verifySynthesisSourceAuthority(root, note, new Date().toISOString());
@@ -185,6 +267,7 @@ export const loadMemoInputs = async (root: string, authority: MemoInputBindings)
   return { build: challenge.build.record, challenge: challenge.record, adjudication: adjudication.value,
     question, standard: standard.value, policy: keyJudgementPolicyFromStandard(standard.value),
     memoContext,
+    ...(orgRelevance ? { orgRelevance } : {}),
     lineage: [challenge.build.envelopeArtifact.binding, challenge.build.policyArtifact.binding,
       challenge.build.outletArtifact.binding, ...challenge.build.envelope.sourceNotes] };
 };
@@ -209,6 +292,7 @@ export const memoWriterRequest = (authority: MemoInputBindings, input: MemoInput
     question: input.question, questionArtifact: authority.question,
     standard: input.standard, standardArtifact: authority.standard,
     ...(input.memoContext ? { memoContext: input.memoContext } : {}),
+    ...(input.orgRelevance ? { orgRelevance: input.orgRelevance } : {}),
     keyJudgementRecord: selection, keyJudgementRecordArtifact: binding, preparedAt, wordBudget
   });
   if (!result.ok) throw new Error(`Writer inputs rejected: ${JSON.stringify(result.error)}`);
@@ -254,7 +338,9 @@ export const memoStageRecord = (stage: MemoStage, request: MemoRequest, requestB
   const result = recordWriterResponse({
     request: parsed.value, requestArtifact: requestBinding, responseValue: response, responseArtifact: responseBinding,
     buildRecord: input.build, challengeRecord: input.challenge, adjudication: input.adjudication,
-    question: input.question, standard: input.standard, keyJudgementRecord: selection, recordedAt
+    question: input.question, standard: input.standard, keyJudgementRecord: selection,
+    ...(input.orgRelevance ? { orgRelevance: input.orgRelevance } : {}),
+    recordedAt
   });
   if (!result.ok) throw new Error(`Writer response rejected: ${JSON.stringify(result.error)}`);
   return result.value;

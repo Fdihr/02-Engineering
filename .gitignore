@@ -5,6 +5,8 @@
 app/dist/
 app/node_modules/
 app/runs/
+.vestas-context-pack.json
+**/.vestas-context-pack.json
 .venv/
 __pycache__/
 *.py[cod]

@@ -33,10 +33,12 @@
     modelSaving: false,
     catalogLoaded: false,
     modelLoading: false,
-    settingsLoaded: false
+    settingsLoaded: false,
+    settingsTab: 'models'
   };
   var pollMs = Math.max(1000, Number(body.getAttribute('data-poll-ms')) || 2000);
   var TABS = ['now', 'brief', 'memo', 'audit', 'settings'];
+  var SETTINGS_TABS = ['models', 'context', 'connections', 'workspace'];
 
   /* ---------- DOM helpers ---------- */
   function el(tag, cls, text) {
@@ -350,9 +352,51 @@
     'settings': { pane: 'settings', title: 'Settings', sub: 'Workflow models, keys and connections. Model choices are shared across analyses in this run folder.' }
   };
   var TAB_ROUTE = { now: 'home', brief: 'intent', sources: 'review', synthesis: 'review', memo: 'review', audit: 'audit' };
+  function parseSettingsSubtab(rawHash) {
+    var raw = String(rawHash || '').replace(/^#\/?/, '');
+    if (raw === 'settings') return 'models';
+    if (raw.indexOf('settings/') === 0) {
+      var sub = raw.slice('settings/'.length);
+      if (SETTINGS_TABS.indexOf(sub) >= 0) return sub;
+    }
+    return '';
+  }
   function currentRoute() {
-    var route = (window.location.hash || '').replace(/^#\/?/, '');
-    return ROUTES[route] ? route : 'home';
+    var raw = (window.location.hash || '').replace(/^#\/?/, '');
+    if (raw === 'settings' || raw.indexOf('settings/') === 0) return 'settings';
+    return ROUTES[raw] ? raw : 'home';
+  }
+  function syncSettingsTabs() {
+    var active = SETTINGS_TABS.indexOf(state.settingsTab) >= 0 ? state.settingsTab : 'models';
+    state.settingsTab = active;
+    SETTINGS_TABS.forEach(function (key) {
+      var btn = document.getElementById('settings-tab-' + key);
+      if (!btn) return;
+      var selected = key === active;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      btn.setAttribute('tabindex', selected ? '0' : '-1');
+    });
+    var modelPanel = document.getElementById('model-settings');
+    var intPanel = document.getElementById('integration-settings');
+    if (modelPanel) modelPanel.hidden = active !== 'models';
+    if (intPanel) {
+      intPanel.hidden = active === 'models';
+      intPanel.setAttribute('aria-labelledby', 'settings-tab-' + active);
+    }
+  }
+  function setSettingsTab(key, focusTab) {
+    if (SETTINGS_TABS.indexOf(key) < 0) return;
+    state.settingsTab = key;
+    syncSettingsTabs();
+    if (focusTab) {
+      var btn = document.getElementById('settings-tab-' + key);
+      if (btn && btn.focus) btn.focus();
+    }
+    if (panes.settings) panes.settings(true);
+    var nextHash = key === 'models' ? '#/settings' : '#/settings/' + key;
+    if (currentRoute() === 'settings' && window.location && window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
   }
   function applyRoute() {
     var route = currentRoute();
@@ -361,6 +405,11 @@
     state.newMode = route === 'new';
     if (route !== 'new' && route !== 'intent') state.draft = false;
     state.tab = ROUTES[route].pane;
+    if (route === 'settings') {
+      var sub = parseSettingsSubtab(window.location.hash);
+      state.settingsTab = sub || state.settingsTab || 'models';
+      syncSettingsTabs();
+    }
     TABS.forEach(function (name) {
       var node = document.getElementById('pane-' + name);
       if (node) node.hidden = name !== state.tab;
@@ -377,6 +426,7 @@
       if (state.settingsLoaded) loadModels();
       else loadSavedModel().then(function () { if (state.settingsLoaded) loadModels(); });
     }
+    if (route === 'settings' && panes.settings) panes.settings();
     renderProcessBar();
     render(true);
     var target = state.pendingScroll;
@@ -976,6 +1026,7 @@
     linkButton: linkButton, actButton: actButton, setBlocked: setBlocked, sectionHead: sectionHead, kv: kv, externalLink: externalLink, bindDraft: bindDraft,
     dropDrafts: dropDrafts, field: field, selectInput: selectInput, textInput: textInput, openSheet: openSheet, viewArtifact: viewArtifact,
     postAction: postAction, go: go, navigate: navigate, selectTab: selectTab, switchRun: switchRun, render: render, refresh: refresh, panes: panes,
+    setSettingsTab: setSettingsTab, syncSettingsTabs: syncSettingsTabs,
     PROCESS_STEPS: PROCESS_STEPS, computeProcessSteps: computeProcessSteps, renderProcessBar: renderProcessBar,
     STEP_MARK: STEP_MARK
   };
@@ -1100,6 +1151,22 @@
       });
     });
     syncTheme();
+    SETTINGS_TABS.forEach(function (key, idx) {
+      var tabBtn = document.getElementById('settings-tab-' + key);
+      if (!tabBtn) return;
+      tabBtn.addEventListener('click', function () { setSettingsTab(key, false); });
+      tabBtn.addEventListener('keydown', function (e) {
+        var nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % SETTINGS_TABS.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = SETTINGS_TABS.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          setSettingsTab(SETTINGS_TABS[nextIdx], true);
+        }
+      });
+    });
 
     if (window.CTI.initBrief) window.CTI.initBrief();
     loadSavedModel();

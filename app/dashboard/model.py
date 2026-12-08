@@ -39,6 +39,7 @@ RULES: dict[str, Any] = {
         ("build", re.compile(r"build", re.IGNORECASE)),
         ("challenge", re.compile(r"challenge", re.IGNORECASE)),
         ("adjudicate", re.compile(r"adjudic", re.IGNORECASE)),
+        ("org relevance", re.compile(r"org-relevance|context-pack-snapshot", re.IGNORECASE)),
         ("key judgements", re.compile(r"key-judgement", re.IGNORECASE)),
         ("memo", re.compile(r"memo-writer|draft-memo|^memo/|^memo-|/memo-", re.IGNORECASE)),
         ("verification", re.compile(r"verif", re.IGNORECASE)),
@@ -415,6 +416,7 @@ AI_STAGE_PATHS = {
     "extract": re.compile(r"^assurance/([^/]+)/extract/attempt-\d+/extract-request\.json$"),
     "build": re.compile(r"^synthesis/requests/([^/]+)/build-request\.json$"),
     "challenge": re.compile(r"^synthesis/challenge/requests/([^/]+)/challenge-request\.json$"),
+    "org-relevance": re.compile(r"^synthesis/org-relevance/requests/([^/]+)/org-relevance-request\.json$"),
     "key-judgements": re.compile(r"^synthesis/key-judgements/requests/([^/]+)/key-judgement-request\.json$"),
     "memo-writer": re.compile(r"^memo/requests/([^/]+)/writer-request\.json$"),
 }
@@ -422,6 +424,7 @@ AI_STAGE_LABELS = {
     "extract": "Source extraction",
     "build": "Synthesis Build",
     "challenge": "Synthesis Challenge",
+    "org-relevance": "Organizational relevance",
     "key-judgements": "Key-judgement selection",
     "memo-writer": "Memo writer",
 }
@@ -434,10 +437,12 @@ def ai_stage_for(rel_path: str) -> str | None:
 
 def _build_ai_queue(run_id: str, json_by_path: dict[str, Any]) -> list[dict[str, Any]]:
     recorded = {
-        value["request"]["artifactRef"]
+        (value.get("request") or value.get("requestRef"))["artifactRef"]
         for path, value in json_by_path.items()
-        if path.rsplit("/", 1)[-1] in ("synthesis-build-record.json", "challenge-record.json", "key-judgement-record.json", "writer-record.json")
-        and _is_record(value) and _is_record(value.get("request")) and isinstance(value["request"].get("artifactRef"), str)
+        if path.rsplit("/", 1)[-1] in ("synthesis-build-record.json", "challenge-record.json", "org-relevance-record.json", "key-judgement-record.json", "writer-record.json")
+        and _is_record(value)
+        and _is_record(value.get("request") or value.get("requestRef"))
+        and isinstance((value.get("request") or value.get("requestRef")).get("artifactRef"), str)
     }
     queue: list[dict[str, Any]] = []
     for rel_path in sorted(json_by_path):
@@ -676,6 +681,7 @@ def _build_panel1_view(files: list[FileEntry], json_by_path: dict[str, Any]) -> 
         if name in ("approved-memo-scope.json", "scope.json") or ("purpose" in value and "threatTopic" in value):
             time_win = _unwrap_originated(value.get("timeWindow"))
             geographies = _unwrap_originated(value.get("geographies"))
+            include_org = _unwrap_originated(value.get("includeOrganizationalRelevance"))
             candidate_scope = {
                 "id": _string_field(value, ["id"]),
                 "version": _number_field(value, ["version"]) or 1,
@@ -690,6 +696,7 @@ def _build_panel1_view(files: list[FileEntry], json_by_path: dict[str, Any]) -> 
                 "from": _string_field(time_win, ["from"]) if _is_record(time_win) else "",
                 "to": _string_field(time_win, ["to"]) if _is_record(time_win) else "",
                 "requestedOutput": str(_unwrap_originated(value.get("requestedOutput")) or "memo"),
+                "includeOrganizationalRelevance": include_org if isinstance(include_org, bool) else None,
                 "relPath": rel_path,
             }
             if scope_summary is None or candidate_scope["status"] == "approved":

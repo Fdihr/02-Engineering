@@ -107,9 +107,9 @@ const modelsFromSettings = async (root: string) => {
 };
 
 export const checkMemoExceptions = async (root: string, authority: Pick<MemoAuthorization,
-  "runId" | "build" | "challenge" | "adjudication" | "question" | "standard" | "lineage">) => {
+  "runId" | "build" | "challenge" | "adjudication" | "question" | "standard" | "lineage"> & { orgRelevance?: ArtifactBinding }) => {
   const participants = new Set([authority.build, authority.challenge, authority.adjudication, authority.question,
-    authority.standard, ...authority.lineage].map(binding => resolve(binding.artifactRef)));
+    authority.standard, ...(authority.orgRelevance ? [authority.orgRelevance] : []), ...authority.lineage].map(binding => resolve(binding.artifactRef)));
   const sourceIds = new Set<string>();
   const documents: ArtifactBinding[] = [];
   const snapshots: ArtifactBinding[] = [];
@@ -167,13 +167,23 @@ const freeze = async (root: string, runId: string, analyst: string, adjudication
   for (const source of challenge.build.sources) questions.set(source.note.lineage.researchQuestion.artifactRef, source.note.lineage.researchQuestion);
   if (questions.size !== 1) throw new Error("Memo inputs must share one approved question.");
   const question = [...questions.values()][0]!;
+  const orgRecords = [];
+  for (const path of files.filter(path => basename(path) === "org-relevance-record.json")) {
+    const artifact = await loadJsonArtifact(path);
+    if (isRecord(artifact.value) && isDeepStrictEqual(artifact.value.adjudication, adjudicationArtifact.binding)) {
+      orgRecords.push(artifact);
+    }
+  }
+  if (orgRecords.length > 1) throw new Error("Multiple existing organizational relevance records require operator selection.");
   const models = await modelsFromSettings(root);
   const authority: MemoAuthorization = {
     schemaVersion: "bounded-memo-authorization-v1", id: `memo-authority-${randomUUID()}`, runId,
     approvedBy: analyst, approvedAt: now(), decision: "bounded-selection-writing-authorized",
     build: challenge.build.recordArtifact.binding, challenge: challenge.recordArtifact.binding,
     adjudication: adjudicationArtifact.binding, question,
-    standard: (await loadJsonArtifact(resolve(DEFAULT_MEMO_STANDARD_PATH))).binding, lineage: [],
+    standard: (await loadJsonArtifact(resolve(DEFAULT_MEMO_STANDARD_PATH))).binding,
+    ...(orgRecords[0] ? { orgRelevance: orgRecords[0].binding } : {}),
+    lineage: [],
     stages: {
       "key-judgements": { provider: "github-copilot-sdk", model: models["key-judgements"], maxCalls: 1, request: null, record: null },
       writer: { provider: "github-copilot-sdk", model: models.writer, maxCalls: 1, request: null, record: null }
@@ -217,7 +227,8 @@ const freeze = async (root: string, runId: string, analyst: string, adjudication
     if (stage === "writer" && (entry.record || entry.request) && !selection) throw new Error("Writer has no committed selection.");
   }
   authority.maxCalls = MEMO_STAGES.reduce((sum, stage) => sum + authority.stages[stage].maxCalls, 0);
-  for (const binding of [authority.build, authority.challenge, authority.adjudication, authority.question]) await bound(root, binding, runId);
+  for (const binding of [authority.build, authority.challenge, authority.adjudication, authority.question,
+    ...(authority.orgRelevance ? [authority.orgRelevance] : [])]) await bound(root, binding, runId);
   await checkExceptions(root, authority);
   const directory = targetDirectory ?? directoryFor(root, runId);
   await ensureDirectory(directory);
@@ -416,6 +427,7 @@ export const inspectBoundedMemo = async (root: string, runId: string, originalOn
     for (const key of ["build", "challenge", "adjudication", "question", "standard", "lineage"] as const) {
       same(authority[key], original.authority[key], "Length repair changed its frozen evidence or policy.");
     }
+    same(authority.orgRelevance, original.authority.orgRelevance, "Length repair changed its frozen evidence or policy.");
     same(authority.stages["key-judgements"].record, original.selection.binding, "Length repair changed selection.");
     for (const stage of MEMO_STAGES) {
       same(authority.stages[stage].model, original.authority.stages[stage].model, "Length repair changed a frozen model.");
@@ -424,7 +436,8 @@ export const inspectBoundedMemo = async (root: string, runId: string, originalOn
       throw new Error("Length repair must follow the original failure.");
     }
   } else if (directory === repairDirectoryFor(root, runId)) throw new Error("Length repair lacks explicit repair authority.");
-  for (const binding of [authority.build, authority.challenge, authority.adjudication, authority.question]) await bound(root, binding, runId);
+  for (const binding of [authority.build, authority.challenge, authority.adjudication, authority.question,
+    ...(authority.orgRelevance ? [authority.orgRelevance] : [])]) await bound(root, binding, runId);
   const input = await loadMemoInputs(root, authority);
   if (dirname(directory) === roundsRootFor(root, runId) && basename(directory) !== input.adjudication.id) {
     throw new Error("Memo round directory does not match its adjudication.");

@@ -22,7 +22,13 @@ export const QUESTION_RELEVANCE_SCHEMA_VERSION =
 export const QUESTION_RELEVANCE_REQUEST_SCHEMA_VERSION =
   "question-relevance-request-v1" as const;
 export const QUESTION_RELEVANCE_PROMPT_POLICY_VERSION =
-  "question-relevance-prompt-v2" as const;
+  "question-relevance-prompt-v3" as const;
+
+const PROMPT_POLICY_VERSIONS = new Set<QuestionRelevanceRequest["promptPolicyVersion"]>([
+  "question-relevance-prompt-v1",
+  "question-relevance-prompt-v2",
+  "question-relevance-prompt-v3"
+]);
 
 export type QuestionRelevanceError =
   | "INVALID_ASSESSMENT_INPUT"
@@ -122,7 +128,7 @@ const LEGACY_QUESTION_RELEVANCE_POLICY: QuestionRelevanceRequest["policy"] = {
   ]
 };
 
-const QUESTION_RELEVANCE_POLICY: QuestionRelevanceRequest["policy"] = {
+const QUESTION_RELEVANCE_POLICY_V2: QuestionRelevanceRequest["policy"] = {
   ...LEGACY_QUESTION_RELEVANCE_POLICY,
   objective: "Assess whether the source directly contributes material information to at least one part of the exact approved research question, not whether one source completes the whole memo.",
   constraints: [
@@ -143,6 +149,37 @@ const QUESTION_RELEVANCE_POLICY: QuestionRelevanceRequest["policy"] = {
   }
 };
 
+const QUESTION_RELEVANCE_POLICY: QuestionRelevanceRequest["policy"] = {
+  ...QUESTION_RELEVANCE_POLICY_V2,
+  constraints: [
+    ...LEGACY_QUESTION_RELEVANCE_POLICY.constraints,
+    "Judge direct contribution separately from overall question coverage. Missing other threat categories, severity estimates or mitigation evidence is a coverage limitation, not by itself partial relevance.",
+    "For location-bound physical, facility or country-risk questions, a direct contribution must explicitly connect the approved subject, geography and time scope; do not infer a local manufacturing impact from generic regional or sector-wide reporting.",
+    "When the approved question asks about the technical scope, affected products, exploitation mechanics, patches or campaign activity of an explicitly named vulnerability, CVE, software component, technical platform or threat actor within the time window, in-window reporting directly addressing that exact named subject is relevant even when exposure is described globally or without enumerating each listed geography; record missing country-specific victim or local-impact evidence in limitations.",
+    "Sources primarily about a different vulnerability, product or incident that mention the named subject only in passing, as background comparison or as a separate follow-on bug remain partially-relevant or not-relevant.",
+    "Use partially-relevant for indirect read-across or a missing material subject/geography/time connection, not simply for a narrow source or global technical advisory on the exact named vulnerability.",
+    "Record unanswered parts and attribution or corroboration caveats as limitations. Relevance does not establish truth or completed source assurance.",
+    "Example: a dated report explicitly describing an alleged arson plot against a Polish factory directly contributes to a broad Polish manufacturing threat question, even without supply-chain or severity analysis.",
+    "Example: attacks on supermarkets elsewhere in Europe with no explicit Polish manufacturing connection are indirect context, not direct evidence of threats to Polish manufacturers.",
+    "Example: an in-window technical advisory or exploitation report on the exact named CVE or vulnerability campaign asked about in the question is relevant to the technical-scope and exploitation part even if exposure is worldwide rather than country-enumerated; missing country-specific victim confirmation belongs in limitations.",
+    "Example: general OT vendor announcements without an explicit connection to the approved question are not relevant merely because they mention manufacturing."
+  ],
+  verdictDefinitions: {
+    relevant: "The source directly provides material information answering at least one part of the approved question within the time scope—either with an explicit subject and geography connection, or by directly reporting in-window technical scope, affected products, patches or exploitation of an explicitly named vulnerability/CVE, software component, technical platform or threat actor asked about in the question (with missing country-specific impact recorded in limitations). It need not answer every part.",
+    "partially-relevant": "The source has an identifiable but indirect or incomplete connection to the approved subject, geography or time scope (for example regional incidents requiring local read-across, or a separate vulnerability mentioning the named subject only in passing); applying it to the question requires a material inference. Narrow coverage alone does not qualify.",
+    "not-relevant": "The source provides no material answer or identifiable contextual contribution to the approved question; topic keywords alone are insufficient.",
+    uncertain: "Available content does not allow the source-question relationship to be determined reliably. Do not invent missing connections."
+  }
+};
+
+const policyForVersion = (
+  version: QuestionRelevanceRequest["promptPolicyVersion"]
+): QuestionRelevanceRequest["policy"] => {
+  if (version === "question-relevance-prompt-v1") return LEGACY_QUESTION_RELEVANCE_POLICY;
+  if (version === "question-relevance-prompt-v2") return QUESTION_RELEVANCE_POLICY_V2;
+  return QUESTION_RELEVANCE_POLICY;
+};
+
 const readLimitations = (value: unknown): string[] | undefined => {
   if (!Array.isArray(value) || value.length > 24) {
     return undefined;
@@ -157,9 +194,7 @@ export const createQuestionRelevanceRequest = (
   input: unknown,
   promptPolicyVersion: QuestionRelevanceRequest["promptPolicyVersion"] = QUESTION_RELEVANCE_PROMPT_POLICY_VERSION
 ): Result<QuestionRelevanceRequest, QuestionRelevanceRequestError> => {
-  if (!isRecord(input) ||
-      (promptPolicyVersion !== "question-relevance-prompt-v1" &&
-        promptPolicyVersion !== QUESTION_RELEVANCE_PROMPT_POLICY_VERSION)) {
+  if (!isRecord(input) || !PROMPT_POLICY_VERSIONS.has(promptPolicyVersion)) {
     return err("INVALID_REQUEST_INPUT");
   }
   const preparedAt = validTime(input.preparedAt);
@@ -217,8 +252,7 @@ export const createQuestionRelevanceRequest = (
     sourceDocumentArtifactRef,
     sourceDocumentArtifactSha256,
     sourceLimitations,
-    policy: promptPolicyVersion === "question-relevance-prompt-v1"
-      ? LEGACY_QUESTION_RELEVANCE_POLICY : QUESTION_RELEVANCE_POLICY
+    policy: policyForVersion(promptPolicyVersion)
   });
 };
 
@@ -245,8 +279,7 @@ export const validateQuestionRelevanceRequest = (
   ) {
     return err("INVALID_REQUEST_INPUT");
   }
-  if (value.promptPolicyVersion !== "question-relevance-prompt-v1" &&
-      value.promptPolicyVersion !== QUESTION_RELEVANCE_PROMPT_POLICY_VERSION) {
+  if (!PROMPT_POLICY_VERSIONS.has(value.promptPolicyVersion as QuestionRelevanceRequest["promptPolicyVersion"])) {
     return err("REQUEST_MISMATCH");
   }
   const expected = createQuestionRelevanceRequest({
@@ -256,7 +289,7 @@ export const validateQuestionRelevanceRequest = (
     sourceDocumentArtifactRef: value.sourceDocumentArtifactRef,
     sourceDocumentArtifactSha256: value.sourceDocumentArtifactSha256,
     sourceLimitations: value.sourceLimitations
-  }, value.promptPolicyVersion);
+  }, value.promptPolicyVersion as QuestionRelevanceRequest["promptPolicyVersion"]);
   if (!expected.ok) {
     return expected;
   }
@@ -295,8 +328,7 @@ const readModelInvocation = (
   const responseArtifactSha256 = validSha256(value.responseArtifactSha256);
   const startedAt = validTime(value.startedAt);
   const completedAt = validTime(value.completedAt);
-  if (value.promptPolicyVersion !== "question-relevance-prompt-v1" &&
-      value.promptPolicyVersion !== QUESTION_RELEVANCE_PROMPT_POLICY_VERSION) {
+  if (!PROMPT_POLICY_VERSIONS.has(value.promptPolicyVersion as QuestionRelevanceRequest["promptPolicyVersion"])) {
     return err("INVALID_PROMPT_POLICY");
   }
   if (
@@ -314,12 +346,12 @@ const readModelInvocation = (
     return err("INVALID_MODEL_INVOCATION");
   }
 
-  return ok({
-    id,
-    provider,
-    model,
-    promptPolicyVersion: value.promptPolicyVersion,
-    promptArtifactRef,
+    return ok({
+      id,
+      provider,
+      model,
+      promptPolicyVersion: value.promptPolicyVersion as QuestionRelevanceRequest["promptPolicyVersion"],
+      promptArtifactRef,
     promptArtifactSha256,
     responseArtifactRef,
     responseArtifactSha256,

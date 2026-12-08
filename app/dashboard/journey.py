@@ -57,6 +57,10 @@ BLOCKERS = {
         "Scope approval missing",
         "The approved question carries no checksum-bound scope approval.",
     ),
+    "organizational-implications-lineage-invalid": (
+        "Vestas implications lineage mismatch",
+        "Every organizational relevance pathway must cite both an admitted memo claim and an enabled governed context card.",
+    ),
 }
 # Higher rank = closer to a finished memo; the work queue finishes in-flight work first.
 PHASE_RANK = {key: index for index, (key, _) in enumerate(PHASES)}
@@ -526,6 +530,7 @@ def _memo_view(run_id: str, full: dict[str, Any], rounds: list[dict[str, Any]], 
             "checks": [{"check": _txt(_rec(c).get("check")), "status": _txt(_rec(c).get("status"))} for c in _arr(verification.get("checks"))],
         },
         "gate": {"status": _txt(gate.get("status")), "humanApprovalAvailable": gate.get("humanApprovalAvailable") is True},
+        "organizationalImplications": memo.get("organizationalImplications") if isinstance(memo.get("organizationalImplications"), dict) else None,
         "claims": claims,
     }
 

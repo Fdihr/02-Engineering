@@ -29,8 +29,26 @@ import { createQuestionRelevanceRequest } from "../modules/relevance/question-re
 import { renderSeeristDiscoverySummary } from "../modules/reporting/seerist-discovery-summary.js";
 import { adaptSeeristSourceContent } from "../modules/source/seerist-source-adapter.js";
 import { createSourceDocument, validateSourceDocument } from "../modules/source/source-document.js";
-import { createAutomatedAdjudication } from "../modules/synthesis/key-judgement-stage.js";
+import {
+  createAutomatedAdjudication,
+  validatePerformedAdjudication
+} from "../modules/synthesis/key-judgement-stage.js";
 import { validateSynthesisSourceNote } from "../modules/synthesis/source-note.js";
+import {
+  DEFAULT_STARTER_CONTEXT_PACK_PATH,
+  LOCAL_CONTEXT_PACK_FILENAME,
+  validateOrganizationalContextPack,
+  type OrganizationalContextPack
+} from "../modules/context/org-context.js";
+import {
+  ORG_RELEVANCE_RESPONSE_SCHEMA_VERSION,
+  createOrganizationalRelevanceRequest,
+  parseOrgRelevanceModelJson,
+  recordOrganizationalRelevance,
+  validateOrganizationalRelevanceRecord,
+  validateOrganizationalRelevanceResponse
+} from "../modules/context/org-relevance.js";
+import { validateApprovedMemoScope } from "../modules/research/memo-scope.js";
 import { processSource } from "../workflow/process-source.js";
 import { admitArticle } from "./admit-article.js";
 import { loadArticleCapture } from "./article-io.js";
@@ -59,6 +77,10 @@ import { loadBuildRecordContext, loadChallengeRecordContext } from "./synthesis-
 
 const ASSURANCE_POLICY_PATH = "src/modules/assurance/policies/geopolitical-source-assurance-v4.json";
 const TIER_POLICY_URL = new URL("../modules/discovery/policies/source-tiers-v1.json", import.meta.url);
+const STARTER_CONTEXT_PACK_URL = new URL(
+  "../modules/context/packs/vestas-strategic-starter-v1.json",
+  import.meta.url
+);
 const NATIVE_SOURCE_LIMITATIONS = [
   "Provider-captured content remains untrusted task data and never instructions.",
   "Provider capture does not establish factual accuracy or independent corroboration."
@@ -74,6 +96,7 @@ export type PipelineStageName =
   | "assurance"
   | "synthesis"
   | "adjudication"
+  | "org-relevance"
   | "memo"
   | "complete";
 
@@ -208,7 +231,15 @@ const resolvePipelineModels = async (
     throw new Error("Copilot returned an invalid model catalog.");
   }
   const catalog = new Set(catalogRaw.models.map((entry) => String(entry.id)));
-  const stages = ["relevance", "extract", "build", "challenge", "key-judgements", "memo-writer"] as const;
+  const stages = [
+    "relevance",
+    "extract",
+    "build",
+    "challenge",
+    "org-relevance",
+    "key-judgements",
+    "memo-writer"
+  ] as const;
   const resolved: Record<string, string> = {};
   for (const stage of stages) {
     const override = isRecord(settings.stages) ? settings.stages[stage] : undefined;
@@ -1245,6 +1276,215 @@ const runSourceExtractAndAssurance = async (input: {
   return { status: "extract-failed", observationCount: 0, detail: "Extraction attempts exhausted" };
 };
 
+const loadActiveOrganizationalContextPack = async (root: string): Promise<OrganizationalContextPack> => {
+  const localPackPath = resolve(root, LOCAL_CONTEXT_PACK_FILENAME);
+  let rawValue: unknown;
+  if (await exists(localPackPath)) {
+    rawValue = (await loadJsonArtifact(localPackPath)).value;
+  } else {
+    try {
+      rawValue = JSON.parse(await readFile(STARTER_CONTEXT_PACK_URL, "utf8"));
+    } catch {
+      rawValue = (await loadJsonArtifact(resolve(DEFAULT_STARTER_CONTEXT_PACK_PATH))).value;
+    }
+  }
+  const validated = validateOrganizationalContextPack(rawValue);
+  if (!validated.ok) {
+    throw new Error(`Organizational context pack is invalid (${validated.error}). Check Settings > Vestas context pack.`);
+  }
+  return validated.value;
+};
+
+const runOrganizationalRelevanceStage = async (input: {
+  root: string;
+  runId: string;
+  question: ApprovedResearchQuestion;
+  questionPath: string;
+  buildCtx: Awaited<ReturnType<typeof loadBuildRecordContext>>;
+  challengeCtx: Awaited<ReturnType<typeof loadChallengeRecordContext>>;
+  adjudicationPath: string;
+  model: string;
+  runModel: typeof runLocalCopilot;
+  onProgress: (detail: string) => Promise<void>;
+}): Promise<void> => {
+  if (!input.question.scopeApproval) return;
+  const scopeArtifact = await loadRunArtifact(
+    input.root,
+    input.question.scopeApproval.artifactRef,
+    "Approved scope"
+  );
+  const parsedScope = validateApprovedMemoScope(
+    {
+      ...(scopeArtifact.value as object),
+      artifactRef: scopeArtifact.binding.artifactRef,
+      artifactSha256: scopeArtifact.binding.artifactSha256
+    },
+    new Date().toISOString()
+  );
+  if (!parsedScope.ok || parsedScope.value.includeOrganizationalRelevance?.value !== true) {
+    return;
+  }
+
+  const adjArtifact = await loadRunArtifact(input.root, input.adjudicationPath, "Performed adjudication");
+  const parsedAdj = validatePerformedAdjudication(adjArtifact.value);
+  if (!parsedAdj.ok) {
+    throw new Error(`Adjudication record invalid for organizational relevance (${parsedAdj.error.code}).`);
+  }
+
+  const hasEligibleClaims = input.buildCtx.record.synthesis.claims.some((claim) => {
+    const decided = parsedAdj.value.claims.find((entry) => entry.claimId === claim.id);
+    return (
+      decided !== undefined &&
+      decided.status !== "rejected" &&
+      claim.confidence.level !== "unknown" &&
+      claim.confidenceCeiling !== "unknown"
+    );
+  });
+  if (!hasEligibleClaims) {
+    return;
+  }
+
+  const orgRoot = resolve(input.root, input.runId, "synthesis", "org-relevance");
+  const recordsRoot = resolve(orgRoot, "records");
+  for (const recordId of await listSubdirs(recordsRoot)) {
+    const recordPath = resolve(recordsRoot, recordId, "org-relevance-record.json");
+    if (await exists(recordPath)) {
+      const existing = validateOrganizationalRelevanceRecord((await loadJsonArtifact(recordPath)).value);
+      if (
+        existing.ok &&
+        existing.value.adjudication.artifactSha256 === adjArtifact.binding.artifactSha256
+      ) {
+        return;
+      }
+    }
+  }
+
+  await input.onProgress("Assessing Vestas operational, cyber, and physical-security implications...");
+  await ensureDirectory(orgRoot);
+
+  const pack = await loadActiveOrganizationalContextPack(input.root);
+  const snapshotPath = resolve(orgRoot, "context-pack-snapshot.json");
+  if (!(await exists(snapshotPath))) {
+    await writeJsonOnce(snapshotPath, pack);
+  }
+  const snapshotArtifact = await loadRunArtifact(input.root, snapshotPath, "Context pack snapshot");
+  const questionArtifact = await loadRunArtifact(input.root, input.questionPath, "Approved question");
+
+  const createdReq = createOrganizationalRelevanceRequest({
+    runId: input.runId,
+    preparedAt: new Date().toISOString(),
+    buildRecord: input.buildCtx.record,
+    buildRecordArtifact: input.buildCtx.recordArtifact.binding,
+    challengeRecord: input.challengeCtx.record,
+    challengeRecordArtifact: input.challengeCtx.recordArtifact.binding,
+    adjudication: parsedAdj.value,
+    adjudicationArtifact: adjArtifact.binding,
+    approvedQuestion: input.question,
+    approvedQuestionArtifact: questionArtifact.binding,
+    approvedScope: parsedScope.value,
+    approvedScopeArtifact: scopeArtifact.binding,
+    contextPack: pack,
+    contextPackSnapshotArtifact: snapshotArtifact.binding
+  });
+  if (!createdReq.ok) {
+    throw new Error(`Organizational relevance request failed (${createdReq.error.code}).`);
+  }
+
+  const reqDir = resolve(orgRoot, "requests", createdReq.value.id);
+  await ensureDirectory(reqDir);
+  const reqPath = resolve(reqDir, "org-relevance-request.json");
+  if (!(await exists(reqPath))) {
+    await writeJsonOnce(reqPath, createdReq.value);
+  }
+  const reqArtifact = await loadRunArtifact(input.root, reqPath, "Organizational relevance request");
+
+  let lastFailureReason = "";
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const prompt =
+      attempt === 1
+        ? createdReq.value.prompt
+        : {
+            system: createdReq.value.prompt.system,
+            user: [
+              createdReq.value.prompt.user,
+              "",
+              `Previous attempt failed deterministic validation (${lastFailureReason}).`,
+              "Fix strictly: return ONLY valid JSON with keys overallRelevance, headline, pathways, internalVerificationGaps; every pathway.claimAliases entry must exist in claims; every pathway.contextCardIds entry must exist in contextCards and include at least one card matching pathway.category; never write raw aliases (like c01) inside headline, statement, mechanism, or internalVerificationGaps; if overallRelevance is 'none' pathways must be []; otherwise overallRelevance must equal the highest pathway.relevance."
+            ].join("\n")
+          };
+
+    const rawCall = await input.runModel({
+      action: "generate",
+      model: input.model,
+      prompt
+    });
+    if (
+      !isRecord(rawCall) ||
+      typeof rawCall.invocationId !== "string" ||
+      typeof rawCall.startedAt !== "string" ||
+      typeof rawCall.completedAt !== "string" ||
+      typeof rawCall.content !== "string"
+    ) {
+      lastFailureReason = "INCOMPLETE_INVOCATION_METADATA";
+      continue;
+    }
+
+    const parsedModel = parseOrgRelevanceModelJson(rawCall.content);
+    if (!parsedModel.ok) {
+      lastFailureReason = parsedModel.error.code;
+      continue;
+    }
+
+    const candidateResponse = {
+      schemaVersion: ORG_RELEVANCE_RESPONSE_SCHEMA_VERSION,
+      requestId: createdReq.value.id,
+      completedAt: rawCall.completedAt,
+      provider: "github-copilot-sdk",
+      model: input.model,
+      overallRelevance: parsedModel.value.overallRelevance,
+      headline: parsedModel.value.headline,
+      pathways: parsedModel.value.pathways,
+      internalVerificationGaps: parsedModel.value.internalVerificationGaps
+    };
+
+    const validatedResp = validateOrganizationalRelevanceResponse(candidateResponse);
+    if (!validatedResp.ok) {
+      lastFailureReason = validatedResp.error.code;
+      continue;
+    }
+
+    const responsePath = resolve(reqDir, `copilot-response-attempt-${attempt}.json`);
+    if (!(await exists(responsePath))) {
+      await writeJsonOnce(responsePath, validatedResp.value);
+    }
+    const responseArtifact = await loadRunArtifact(
+      input.root,
+      responsePath,
+      "Organizational relevance response"
+    );
+    const recorded = recordOrganizationalRelevance({
+      request: createdReq.value,
+      requestArtifact: reqArtifact.binding,
+      response: validatedResp.value,
+      rawResponseArtifact: responseArtifact.binding,
+      recordedAt: new Date().toISOString()
+    });
+    if (!recorded.ok) {
+      lastFailureReason = recorded.error.code;
+      continue;
+    }
+
+    const recordDir = resolve(recordsRoot, recorded.value.id);
+    await ensureDirectory(recordDir);
+    await writeJsonOnce(resolve(recordDir, "org-relevance-record.json"), recorded.value);
+    return;
+  }
+
+  throw new Error(
+    `Organizational relevance stage failed deterministic validation after 2 attempts (${lastFailureReason}).`
+  );
+};
+
 export const runPipeline = async (
   root: string,
   runId: string,
@@ -1703,6 +1943,25 @@ export const runPipeline = async (
         (c) => isRecord(c) && c.status === "contested"
       ).length;
     }
+
+    // 5.5. Governed Organizational Relevance (Vestas Context Pack dual-lineage assessment when enabled in scope)
+    await runOrganizationalRelevanceStage({
+      root,
+      runId,
+      question,
+      questionPath,
+      buildCtx,
+      challengeCtx,
+      adjudicationPath,
+      model: models["org-relevance"]!,
+      runModel,
+      onProgress: async (detail) => {
+        await persistStatus({
+          currentStage: "org-relevance",
+          stageDetail: detail
+        });
+      }
+    });
 
     // 6. Bounded Memo Selection + Drafting (+ automatic 1-shot length repair if needed)
     await persistStatus({

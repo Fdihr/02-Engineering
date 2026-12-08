@@ -1,9 +1,9 @@
 # Implemented Workflow Baseline
 
 Status: CTI Bench now operates on a **two-gate human operating model**:
-- **Gate 1 (`#/new`)**: Human approves the AI-drafted research plan (scope, research question, information requirements, Seerist search queries, and an external publisher article budget defaulting to 6).
-- **Automated pipeline (`npm run pipeline:run` / `dashboard/pipeline_runner.py`)**: Runs end to end without mid-run human stops — multi-endpoint Seerist collection (`/v1/wod` across `news,analysis,political,maritime`, `/v1/wod/breaking-events`, `/v1/wod?eventType=verified`, `/v1/hotspots` + `/v1/wod?clusterId=...` expansion, and `/v2/auto-summary/{aoiId}/country` structured event leads, with automatic `x-api-key` redaction on persisted pagination links), provider-item triage, native Seerist `analysis` and `breaking-events` full-text admission plus bounded local exact-URL publisher capture, question relevance (`v2`), deterministic verbatim-quote source assurance (`auto-assure:source`), synthesis `Build` + adversarial `Challenge`, deterministic challenge adjudication (surfacing contested claims as explicit caveats and capping confidence to `low` without halting), key-judgement selection, and `memo-standard-v4` executive memo writing + 11 deterministic verification checks.
-- **Gate 2 (`#/review`)**: Human reads the finished executive memo with clickable inline `[N Publisher]` pills, `Caveat` badges, verbatim-quote inspection, direct external source links, optional editorial revision, and 1-click publication (`approve-and-publish` under `support-calibration-policy-v2`, `sampleSize: 0`).
+- **Gate 1 (`#/new`)**: Human approves the AI-drafted research plan (scope, research question, information requirements, Seerist search queries, an **"Include Vestas implications"** toggle defaulting ON, and an external publisher article budget defaulting to 6).
+- **Automated pipeline (`npm run pipeline:run` / `dashboard/pipeline_runner.py`)**: Runs end to end without mid-run human stops — multi-endpoint Seerist collection (`/v1/wod` across `news,analysis,political,maritime`, `/v1/wod/breaking-events`, `/v1/wod?eventType=verified`, `/v1/hotspots` + `/v1/wod?clusterId=...` expansion, and `/v2/auto-summary/{aoiId}/country` structured event leads, with automatic `x-api-key` redaction on persisted pagination links), provider-item triage, native Seerist `analysis` and `breaking-events` full-text admission plus bounded local exact-URL publisher capture, question relevance (`question-relevance-prompt-v3`), deterministic verbatim-quote source assurance (`auto-assure:source`), synthesis `Build` + adversarial `Challenge`, deterministic challenge adjudication (surfacing contested claims as explicit caveats and capping confidence to `low` without halting), optional post-adjudication organizational relevance (`org-relevance` over the governed Vestas exposure context pack across CTI and Physical Security), key-judgement selection, and `memo-standard-v4` executive memo writing + deterministic verification checks (including `organizational-relevance-lineage`).
+- **Gate 2 (`#/review`)**: Human reads the finished executive memo with hover/click sentence provenance, dual-lineage **Implications for Vestas** callout (external source quote + Vestas exposure card + *Verify internally* prompts), verbatim-quote inspection, direct external source links, optional editorial revision, and 1-click publication (`approve-and-publish` under `support-calibration-policy-v2`, `sampleSize: 0`).
 
 The local article adapter uses Node HTTPS, Readability and a non-executing jsdom
 document. It needs no scraping service, MCP or key. Its network limits,
@@ -21,7 +21,8 @@ workflow idempotently from persisted run artifacts:
 2. **Relevance & extraction**: Runs `relevance-v2` screening, admits relevant sources under policy, and extracts structured observations with verbatim quotes.
 3. **Automated source assurance (`auto-assure:source`)**: Deterministically verifies that each extracted quote appears in the canonical source snapshot (`supported` vs `unsupported`), classifies outlet credibility via `geopolitical-outlets-v1.json`, and emits non-provisional `source-note` artifacts.
 4. **Synthesis, challenge & caveat preservation**: Runs bounded `Build` and adversarial `Challenge`, then records deterministic adjudication (`autoAdjudicateChallengeRecord`) where `high`/`moderate` challenges mark claims `contested` (retaining open caveats and capping key-judgement confidence at `low`) and `low` challenges remain `accepted`. Open challenges surface visibly in the memo rather than blocking `OPEN_KEY_JUDGEMENT_CONTEST`.
-5. **Memo writing & Gate 2 readiness**: Runs bounded key-judgement selection and `memo-standard-v4` executive memo writing (giving the writer access to the full non-rejected adjudicated claim pool across `Bottom Line`, `Key Judgements`, `Situation`, `Assessment & Implications`, `Uncertainties & Intelligence Gaps`, and `Outlook & Indicators to Watch`), passes deterministic verification, and prepares Gate 2 review under `support-calibration-policy-v2.json` (`sampleSize: 0`).
+5. **Governed organizational relevance (`org-relevance`, E10)**: When `approvedScope.scope.includeOrganizationalRelevance.value === true`, freezes the active organizational context pack (`<runs-root>/.vestas-context-pack.json` override or `vestas-strategic-starter-v1.json` starter pack spanning CTI and Physical Security) to `context-pack-snapshot.json`, runs the dedicated `org-relevance` AI stage over non-rejected adjudicated claims + enabled exposure cards, and records `org-relevance-record.json` with strict dual lineage (external `claimIds` + internal `contextCardIds` + `internalVerificationGaps`). Never alters external claim truth, confidence ceilings, or source assurance. See [the active contract](../02-Contracts/organizational-context-and-relevance.md).
+6. **Memo writing & Gate 2 readiness**: Runs bounded key-judgement selection and `memo-standard-v4` executive memo writing (giving the writer access to the full non-rejected adjudicated claim pool across `Bottom Line`, `Key Judgements`, `Situation`, `Assessment & Implications`, `Uncertainties & Intelligence Gaps`, and `Outlook & Indicators to Watch`, plus natural organizational context framing when relevance is `direct`/`indirect` and a dedicated `## Implications for Vestas` section), passes deterministic verification (including `organizational-relevance-lineage`), and prepares Gate 2 review under `support-calibration-policy-v2.json` (`sampleSize: 0`).
 
 ## Implemented shared next-action projection (2026-11-04)
 
@@ -378,17 +379,21 @@ npm run record:question-relevance -- <question-relevance-request.json> <copilot-
 
 The model-ready request contains the complete canonical source, fixed untrusted-content instructions, the approved question, provenance, limitations, verdict definitions, and exact output requirements. Response validation rejects altered quotes, mismatched questions or requests, unknown prompt policy, duplicate anchors, positive verdicts without support, and extra model-authored fields. Only deterministic code derives `evidence_candidate_proposal`, `audited_exclusion`, or `human_exception_triage`; no route can produce approval.
 
-New requests use prompt policy v2: direct material contribution to one part of
-the question can be `relevant`; incomplete overall memo coverage is recorded
-as a limitation. Indirect read-across remains `partially-relevant`, not
-automatic admission. Existing v1 requests and assessments reconstruct unchanged;
-old verdicts, exceptions and consumed budgets are not reset. See
-`../02-Contracts/question-relevance-policy.md`. One separately authorized v2
-calibration reused the saved Kyiv Post source with no refetch and returned
-`relevant` with three validated exact anchors. It treated the factory plot as
-direct narrow evidence and missing wider coverage as limitations. This was
-diagnostic only: the original v1 verdict, exception and consumed budget were
-preserved, and no snapshot or source-assurance result was created.
+New requests use prompt policy v3 (`question-relevance-prompt-v3`): direct
+material contribution to one part of the question can be `relevant` (including
+in-window technical scope or exploitation reporting on an explicitly named
+vulnerability/CVE, software component, platform or threat actor when exposure
+is global rather than country-enumerated, with missing country-specific victim
+evidence recorded in `limitations`). Location-bound physical read-across and
+passing mentions in separate vulnerability reports remain `partially-relevant`,
+not automatic admission. Existing v1 and v2 requests and assessments
+reconstruct unchanged; old verdicts, exceptions and consumed budgets are not
+reset. See `../02-Contracts/question-relevance-policy.md`. One separately
+authorized v2 calibration reused the saved Kyiv Post source with no refetch and
+returned `relevant` with three validated exact anchors. It treated the factory
+plot as direct narrow evidence and missing wider coverage as limitations. This
+was diagnostic only: the original v1 verdict, exception and consumed budget
+were preserved, and no snapshot or source-assurance result was created.
 
 The dashboard's Settings workflow map lists the locally authenticated Copilot account's models and saves a shared default plus optional per-stage overrides for all seven implemented AI stages. Human gates and deterministic steps remain read-only in the map. Legacy single-model settings remain the default for every stage. Foundry is visibly not connected; its endpoint setting does not enable model calls. **Run with Copilot** resolves the stage's saved model, invokes a fresh, tool-disabled SDK session, preserves raw output and explicit stage/session/model provenance, then runs the existing recorder. It does not approve evidence or execute the entire analysis loop. Manual paste-back remains supported with `github-copilot-vscode` / `not-exposed-by-host`; SDK responses record `github-copilot-sdk` with the explicit selected model. See `../app/dashboard/README.md` for local setup, draft-only planning previews, failure handling and retained human gates.
 

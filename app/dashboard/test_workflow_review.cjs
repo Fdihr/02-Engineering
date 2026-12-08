@@ -388,6 +388,362 @@ test('legacy blocked memo offers automatic pipeline regeneration', async () => {
   assert.equal(h.actions[0].action, 'run-pipeline');
 });
 
+test('Gate 2 memo renders Implications for Vestas callout with dual-lineage hover card, inspector context basis, and Verify internally items', async () => {
+  const review = reviewReady();
+  const journey = readyMemoJourney();
+  journey.memo.memoStandardVersion = 4;
+  journey.memo.organizationalImplications = {
+    organizationName: 'Vestas',
+    overallRelevance: 'indirect',
+    headline: 'Heightened Polish police readiness intersects Vestas Baltic port logistics and onshore service corridors.',
+    contextPackVersion: 1,
+    pathways: [
+      {
+        id: 'org-pathway-1',
+        relevance: 'indirect',
+        category: 'footprint',
+        statement: 'Polish sabotage alerts create potential transit and access delays for Baltic service personnel and turbine components.',
+        mechanism: 'Police readiness checkpoints along northern rail and port corridors can slow heavy-transport movements.',
+        horizon: 'immediate',
+        claimIds: ['claim-1'],
+        contextCards: [
+          {
+            id: 'footprint-baltic-nordic-hubs',
+            category: 'footprint',
+            domain: 'both',
+            title: 'Nordic, Baltic & European manufacturing and port hubs',
+            statement: 'Vestas operates major manufacturing, assembly, R&D, and port staging hubs across Denmark, Northern Europe, Poland, and Baltic/North Sea corridors.',
+            verifyInternally: 'Confirm active Polish port and road transport schedules with Global Security Operations.'
+          }
+        ]
+      }
+    ],
+    internalVerificationGaps: [
+      'Confirm active Polish port and road transport schedules with Global Security Operations.',
+      'Check whether regional field service teams have received local police advisories.'
+    ]
+  };
+  const mdWithOrg = [
+    '# Memorandum: Poland Sabotage Readiness',
+    '',
+    '## Bottom Line',
+    'Poland heightened police readiness amid sabotage warnings. [claim:claim-1]',
+    '',
+    '## Implications for Vestas',
+    '**Overall relevance:** Indirect — Heightened Polish police readiness intersects Vestas Baltic port logistics and onshore service corridors.',
+    '- **[Indirect · Footprint]** Polish sabotage alerts create potential transit and access delays for Baltic service personnel and turbine components.',
+    '',
+    '### Verify internally',
+    '- Confirm active Polish port and road transport schedules with Global Security Operations.',
+    '',
+    '## Assessment & Implications',
+    'Polish police entered full readiness over sabotage warnings. [claim:claim-1]'
+  ].join('\n');
+
+  const h = harness(journey, 'memo', { memoReview: review, markdown: mdWithOrg });
+  await h.flush();
+
+  const impBox = h.document.querySelector('#vestas-implications');
+  assert.ok(impBox, 'Structured #vestas-implications section should mount');
+  assert.match(impBox.textContent, /Implications for Vestas/);
+  assert.match(impBox.textContent, /Indirect relevance/);
+  assert.match(impBox.textContent, /Context pack v1/);
+  assert.match(impBox.textContent, /Vestas · Nordic, Baltic & European manufacturing and port hubs/);
+
+  const verifyItems = [...impBox.querySelectorAll('.vestas-verify-list li')].map(n => n.textContent);
+  assert.equal(verifyItems.length, 2, 'Duplicate verifyInternally items should be deduplicated');
+
+  const pathwayClaim = impBox.querySelector('.vestas-imp-statement .claim');
+  assert.ok(pathwayClaim, 'Pathway statement should be an interactive claim span');
+  pathwayClaim.dispatchEvent(new h.document.defaultView.Event('mouseenter'));
+
+  const hoverCard = h.document.querySelector('#claim-hover-card');
+  assert.equal(hoverCard.hidden, false);
+  assert.match(hoverCard.textContent, /\[1\] Kyiv Post/);
+  assert.match(hoverCard.textContent, /Vestas context basis/);
+  assert.match(hoverCard.textContent, /Nordic, Baltic & European manufacturing and port hubs/);
+
+  pathwayClaim.click();
+  const inspector = h.document.querySelector('#quote-inspector');
+  assert.match(inspector.textContent, /1 claim · 1 context card/);
+  assert.match(inspector.textContent, /Officers entered full readiness from Nov\. 2 to 8/);
+  assert.match(inspector.textContent, /Vestas context basis \(1\)/);
+  assert.match(inspector.textContent, /Footprint · CTI & Physical/);
+});
+
+test('Settings Vestas exposure context pack renders starter cards, filters by domain/category, adds a card without empty verifyInternally key, and resets', async () => {
+  const dom = new JSDOM('<main><input id="analyst-id" value="FLEMMING"><div id="pane-settings"><div id="integration-settings"></div></div></main>', { runScripts: 'outside-only' });
+  const { document, Event } = dom.window;
+  let storedPack = {
+    schemaVersion: 'organizational-context-pack-v1',
+    id: 'vestas-strategic-context-pack',
+    organizationName: 'Vestas',
+    version: 1,
+    updatedAt: '2026-04-20T09:00:00Z',
+    updatedBy: 'starter-pack',
+    governanceNote: 'Governed strategic context.',
+    cards: [
+      {
+        id: 'ops-scada',
+        category: 'technology',
+        domain: 'cti',
+        title: 'Remote turbine monitoring & SCADA connectivity',
+        statement: 'Vestas monitors global wind power plants remotely over OT/SCADA links.',
+        verifyInternally: 'Verify telemetry boundary exposure with OT Security.',
+        enabled: true
+      },
+      {
+        id: 'ops-travel',
+        category: 'operations',
+        domain: 'physical-security',
+        title: 'Field technician travel & remote site safety',
+        statement: 'Technicians deploy to remote onshore sites and ports across global markets.',
+        dataPoints: [
+          { label: 'Esbjerg, Denmark', detail: 'North Sea offshore marshalling port' }
+        ],
+        enabled: true
+      }
+    ]
+  };
+  let source = 'starter';
+  const postedPayloads = [];
+
+  const C = {
+    state: { route: 'settings', runId: 'fixture', view: {}, drafts: {}, expanded: {} },
+    panes: {},
+    analyst: () => 'FLEMMING',
+    humanise: v => String(v || '').replace(/[-_]/g, ' '),
+    capital: v => v ? v.charAt(0).toUpperCase() + v.slice(1) : '',
+    el: (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    },
+    add: (parent, ...children) => {
+      children.filter(c => c !== null && c !== undefined && c !== false).forEach(c => {
+        parent.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      });
+      return parent;
+    },
+    sectionHead: (title, tag = 'h2', extra) => C.add(C.el('div', 'section-head'), C.el(tag, null, title), extra),
+    linkButton: (title, cb) => {
+      const b = C.el('button', 'btn-link', title);
+      b.type = 'button';
+      b.addEventListener('click', cb);
+      return b;
+    },
+    replace: (host, child) => host.replaceChildren(child)
+  };
+  dom.window.CTI = C;
+  dom.window.confirm = () => true;
+  dom.window.fetch = async (url, opts) => {
+    if (url === '/api/settings') {
+      return { ok: true, json: async () => ({ keys: [], config: [{ name: 'ENTRA_TENANT_ID', label: 'Tenant' }, { name: 'ENTRA_CLIENT_ID', label: 'Client' }, { name: 'AZURE_AI_FOUNDRY_ENDPOINT', label: 'Foundry' }], runsFolder: { path: 'C:\\runs', analyses: 2, writable: true } }) };
+    }
+    if (url === '/api/context-pack' && (!opts || !opts.method)) {
+      return { ok: true, json: async () => ({ pack: storedPack, source, starterCardCount: 2 }) };
+    }
+    if (url === '/api/context-pack' && opts && opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      postedPayloads.push(body);
+      storedPack = { ...storedPack, ...body.pack, version: storedPack.version + 1, updatedBy: body.updatedBy };
+      source = 'local-override';
+      return { ok: true, json: async () => ({ ok: true, pack: storedPack, source, starterCardCount: 2 }) };
+    }
+    if (url === '/api/context-pack/reset') {
+      source = 'starter';
+      storedPack = { ...storedPack, version: 1 };
+      return { ok: true, json: async () => ({ ok: true, pack: storedPack, source, starterCardCount: 2 }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  };
+
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  C.panes.settings();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  const sec = document.querySelector('#vestas-context-pack');
+  assert.ok(sec);
+  assert.match(sec.textContent, /Starter pack · v1/);
+  assert.equal(sec.querySelectorAll('.ctx-row').length, 2);
+  assert.equal(sec.querySelectorAll('.ctx-group').length, 2);
+  // First visible group (operations) is selected in the right-hand detail pane by default, showing its Data points
+  assert.match(document.querySelector('#ctx-detail-pane').textContent, /Field technician travel & remote site safety/);
+  assert.match(document.querySelector('#ctx-detail-pane').textContent, /Esbjerg, Denmark/);
+  assert.match(document.querySelector('#ctx-detail-pane').textContent, /North Sea offshore marshalling port/);
+
+  // Inline "+ Add data point" adds a structured { label, detail } item directly in the inspector
+  document.querySelector('#btn-add-datapoint').click();
+  const dpLabelIn = document.querySelector('#ctx-dp-input-label');
+  const dpDetailIn = document.querySelector('#ctx-dp-input-detail');
+  dpLabelIn.value = 'Szczecin, Poland';
+  dpLabelIn.dispatchEvent(new Event('input', { bubbles: true }));
+  dpDetailIn.value = 'Baltic nacelle hub';
+  dpDetailIn.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('.ctx-dp-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+  const travelAfterDp = postedPayloads.at(-1).pack.cards.find(c => c.id === 'ops-travel');
+  assert.equal(travelAfterDp.dataPoints.length, 2);
+  assert.deepEqual(travelAfterDp.dataPoints[1], { label: 'Szczecin, Poland', detail: 'Baltic nacelle hub' });
+
+  // Search matches data point text ("Szczecin")
+  const searchIn = document.querySelector('#ctx-search-input');
+  searchIn.value = 'szczecin';
+  searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(document.querySelectorAll('#vestas-context-pack .ctx-row').length, 1);
+  searchIn.value = '';
+  searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+
+  // Selecting the technology row updates the right-hand detail pane without any Verify internally block
+  document.querySelector('.ctx-row[data-card-id="ops-scada"] .ctx-row-select').click();
+  assert.match(document.querySelector('#ctx-detail-pane').textContent, /Vestas monitors global wind power plants remotely over OT\/SCADA links/);
+  assert.doesNotMatch(document.querySelector('#ctx-detail-pane').textContent, /Verify internally/i);
+
+  // Category-level action disables the operations group without row checkboxes
+  assert.equal(sec.querySelectorAll('input[type="checkbox"]').length, 0);
+  const opsGroupToggle = document.querySelector('.ctx-group[data-category="operations"] .ctx-group-toggle');
+  opsGroupToggle.click();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+  assert.equal(postedPayloads.at(-1).pack.cards.find(c => c.id === 'ops-travel').enabled, false);
+  assert.equal(postedPayloads.at(-1).pack.cards.find(c => c.id === 'ops-scada').enabled, true);
+  assert.match(document.querySelector('.ctx-row[data-card-id="ops-travel"]').textContent, /Off/);
+
+  // Filter to Physical Security only
+  const physBtn = [...document.querySelectorAll('#vestas-context-pack .seg-btn')].find(b => b.textContent === 'Physical');
+  physBtn.click();
+  assert.equal(document.querySelectorAll('#vestas-context-pack .ctx-row').length, 1);
+
+  // Reset domain filter to All and add a new card without verifyInternally
+  const allDomBtn = [...document.querySelectorAll('#vestas-context-pack .seg-btn')].find(b => b.textContent === 'All');
+  allDomBtn.click();
+  document.querySelector('#btn-add-context-card').click();
+
+  const titleIn = document.querySelector('#ctx-edit-title');
+  const stmtIn = document.querySelector('#ctx-edit-statement');
+  titleIn.value = 'Port crane & heavy-lift vessel scheduling';
+  titleIn.dispatchEvent(new Event('input', { bubbles: true }));
+  stmtIn.value = 'Offshore nacelle installation depends on specialized heavy-lift jack-up vessels and port crane availability.';
+  stmtIn.dispatchEvent(new Event('input', { bubbles: true }));
+
+  const beforeAddLen = postedPayloads.length;
+  document.querySelector('.ctx-editor-standalone').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  assert.equal(postedPayloads.length, beforeAddLen + 1);
+  assert.equal(postedPayloads.at(-1).updatedBy, 'FLEMMING');
+  const added = postedPayloads.at(-1).pack.cards[0];
+  assert.equal(added.title, 'Port crane & heavy-lift vessel scheduling');
+  assert.equal('verifyInternally' in added, false, 'Empty verifyInternally must be omitted for strict TS schema parity');
+  assert.equal('dataPoints' in added, false, 'Empty dataPoints must be omitted for strict TS schema parity');
+  assert.match(document.querySelector('#vestas-context-pack').textContent, /Customised locally · v4/);
+
+  // Reset to starter pack
+  const resetBtn = document.querySelector('#btn-reset-context-pack');
+  assert.ok(resetBtn);
+  resetBtn.click();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+  assert.match(document.querySelector('#vestas-context-pack').textContent, /Starter pack · v1/);
+});
+
+test('Settings sub-tabs switch cleanly between Workflow models, Vestas context, Connections & keys, and Workspace', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4317/#/settings', runScripts: 'outside-only' });
+  const { document, KeyboardEvent } = dom.window;
+  document.body.setAttribute('data-run-id', 'fixture');
+  dom.window.requestAnimationFrame = () => {};
+  dom.window.setInterval = () => 1;
+  dom.window.scrollTo = () => {};
+
+  dom.window.fetch = async (url) => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ enabled: false }) };
+    if (url === '/api/copilot-settings') return { ok: true, json: async () => ({ settings: { model: 'gpt-5', stages: {} }, workflow: [{ id: 'memo-writer', label: 'Write memo', kind: 'ai', description: 'Draft memo' }] }) };
+    if (url === '/api/copilot-models') return { ok: true, json: async () => ({ models: [{ id: 'gpt-5', name: 'GPT-5' }] }) };
+    if (url.startsWith('/api/run?')) return { ok: true, text: async () => JSON.stringify({ runId: 'fixture', availableRuns: [], counts: { files: 0, events: 0, steps: 0 }, audit: { files: [], events: [], steps: [] }, journey: { brief: {}, sources: [], leads: [], rounds: [], memo: null } }) };
+    if (url === '/api/settings') {
+      return {
+        ok: true,
+        json: async () => ({
+          keys: [{ name: 'SEERIST_API_KEY', label: 'Seerist API', set: true, lastFour: '1234' }],
+          config: [
+            { name: 'ENTRA_TENANT_ID', label: 'Entra tenant ID', configured: false, value: '' },
+            { name: 'ENTRA_CLIENT_ID', label: 'Entra client ID', configured: false, value: '' },
+            { name: 'AZURE_AI_FOUNDRY_ENDPOINT', label: 'Foundry endpoint', configured: false, value: '' }
+          ],
+          runsFolder: { path: 'C:\\runs', analyses: 3, writable: true }
+        })
+      };
+    }
+    if (url === '/api/context-pack') {
+      return {
+        ok: true,
+        json: async () => ({
+          source: 'starter',
+          starterCardCount: 2,
+          pack: {
+            schemaVersion: 'organizational-context-pack-v1',
+            id: 'vestas-strategic-context-pack',
+            organizationName: 'Vestas',
+            version: 1,
+            updatedAt: '2026-04-20T09:00:00Z',
+            updatedBy: 'starter-pack',
+            governanceNote: 'Governed strategic context.',
+            cards: [
+              { id: 'c1', category: 'technology', domain: 'cti', title: 'SCADA', statement: 'Remote SCADA monitoring.', enabled: true },
+              { id: 'c2', category: 'operations', domain: 'physical-security', title: 'Ports', statement: 'Port staging operations.', enabled: true }
+            ]
+          }
+        })
+      };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  };
+
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+  for (let i = 0; i < 12; i++) await new Promise(setImmediate);
+
+  // Default sub-tab: Workflow models
+  assert.equal(document.getElementById('settings-tab-models').getAttribute('aria-selected'), 'true');
+  assert.equal(document.getElementById('model-settings').hidden, false);
+  assert.equal(document.getElementById('integration-settings').hidden, true);
+  assert.equal(document.getElementById('settings-context-count').textContent, '2');
+  assert.equal(document.getElementById('settings-context-count').hidden, false);
+
+  // Click Vestas context sub-tab
+  document.getElementById('settings-tab-context').click();
+  assert.equal(dom.window.location.hash, '#/settings/context');
+  assert.equal(document.getElementById('settings-tab-context').getAttribute('aria-selected'), 'true');
+  assert.equal(document.getElementById('model-settings').hidden, true);
+  assert.equal(document.getElementById('integration-settings').hidden, false);
+  assert.ok(document.querySelector('#vestas-context-pack'));
+  assert.equal(document.getElementById('h-set-keys'), null);
+  assert.equal(document.getElementById('h-set-analyst'), null);
+
+  // Keyboard ArrowRight -> Connections & keys
+  document.getElementById('settings-tab-context').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  assert.equal(dom.window.location.hash, '#/settings/connections');
+  assert.ok(document.getElementById('h-set-keys'));
+  assert.ok(document.getElementById('h-set-entra'));
+  assert.ok(document.getElementById('h-set-foundry'));
+  assert.equal(document.querySelector('#vestas-context-pack'), null);
+
+  // Click Workspace sub-tab
+  document.getElementById('settings-tab-workspace').click();
+  assert.equal(dom.window.location.hash, '#/settings/workspace');
+  assert.ok(document.getElementById('h-set-analyst'));
+  assert.ok(document.getElementById('h-set-runs'));
+  assert.equal(document.getElementById('h-set-keys'), null);
+
+  // Return to Workflow models
+  document.getElementById('settings-tab-models').click();
+  assert.equal(dom.window.location.hash, '#/settings');
+  assert.equal(document.getElementById('model-settings').hidden, false);
+  assert.equal(document.getElementById('integration-settings').hidden, true);
+});
+
+
 test('pipelineWindow renders live TypeScript pipeline-status-v1 stage, counts, and source rows', () => {
   const journey = {
     brief: {

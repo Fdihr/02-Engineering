@@ -22,6 +22,7 @@ export type MemoAuthorization = {
   adjudication: ArtifactBinding;
   question: ArtifactBinding;
   standard: ArtifactBinding;
+  orgRelevance?: ArtifactBinding;
   lineage: ArtifactBinding[];
   stages: Record<MemoStage, {
     provider: "github-copilot-sdk";
@@ -36,11 +37,13 @@ export type MemoAuthorization = {
 export const validateMemoAuthorization = (value: unknown): Result<MemoAuthorization, "INVALID_MEMO_AUTHORIZATION"> => {
   if (!isRecord(value) || !hasOnlyKeys(value, ["schemaVersion", "id", "runId", "approvedBy", "approvedAt",
     "decision", ...(value.lengthRepair !== undefined ? ["lengthRepair"] : []),
+    ...(value.orgRelevance !== undefined ? ["orgRelevance"] : []),
     "build", "challenge", "adjudication", "question", "standard", "lineage", "stages", "maxCalls"]) ||
       value.schemaVersion !== "bounded-memo-authorization-v1" || !pathSafeId(value.id) ||
       !pathSafeId(value.runId) || !pathSafeId(value.approvedBy) || !validTime(value.approvedAt) ||
       !["bounded-selection-writing-authorized", "bounded-length-repair-authorized"].includes(String(value.decision)) ||
       !["build", "challenge", "adjudication", "question", "standard"].every(key => readArtifactBinding(value[key])) ||
+      (value.orgRelevance !== undefined && !readArtifactBinding(value.orgRelevance)) ||
       !Array.isArray(value.lineage) || !value.lineage.length || !value.lineage.every(readArtifactBinding) ||
       !isRecord(value.stages) || !hasOnlyKeys(value.stages, [...MEMO_STAGES])) return err("INVALID_MEMO_AUTHORIZATION");
   let calls = 0;

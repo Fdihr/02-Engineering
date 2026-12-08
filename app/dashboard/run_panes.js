@@ -107,13 +107,22 @@
     $('in-run-id').classList.toggle('invalid', Boolean(problem));
     return !problem;
   }
+  function includeOrgRelevanceValue() {
+    var box = $('in-org-relevance');
+    return box ? Boolean(box.checked) : true;
+  }
   function syncDerivations() {
     var thesis = $('in-question').value.trim();
     if (!scopedRunId) {
       if (!state.dirty['in-purpose']) $('in-purpose').value = thesis;
       if (!state.dirty['in-topic']) $('in-topic').value = thesis.slice(0, 400);
     }
-    $('plan-scope-summary').textContent = [$('in-geo').value, $('in-from').value + ' to ' + $('in-to').value, $('in-output').selectedOptions[0].textContent].join(' · ');
+    $('plan-scope-summary').textContent = [
+      $('in-geo').value,
+      $('in-from').value + ' to ' + $('in-to').value,
+      $('in-output').selectedOptions[0].textContent,
+      includeOrgRelevanceValue() ? 'Vestas implications on' : 'External only'
+    ].join(' · ');
   }
   function scopeSignature() {
     var p = intentPayload(false);
@@ -198,7 +207,8 @@
       requirements: $('in-irs').value,
       minimumScore: Number($('in-disc-score').value || 4),
       queries: $('in-disc-queries').value,
-      rankingTerms: $('in-disc-terms').value
+      rankingTerms: $('in-disc-terms').value,
+      includeOrganizationalRelevance: includeOrgRelevanceValue()
     };
   }
   function lines(text) { return String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }
@@ -280,6 +290,7 @@
         ['Analysis ID', p.runId],
         ['Approver', C.analyst() || 'Enter your analyst ID below'],
         ['Scope', [p.geographies, p.from + ' → ' + p.to, deliverable + ' for ' + p.audience].filter(Boolean).join(' · ')],
+        ['Vestas implications', p.includeOrganizationalRelevance ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)'],
         ['Research plan', plural(irs.length, 'research question') + ' · ' + plural(queries.length, 'Seerist search', 'Seerist searches')],
         ['Source budget', p.maxExternalArticles + ' external publisher articles + Seerist analytical reports']
       ].forEach(function (pair) {
@@ -353,6 +364,12 @@
       $(id).addEventListener('input', invalidateGeneratedPlan);
       $(id).addEventListener('change', invalidateGeneratedPlan);
     });
+    if ($('in-org-relevance')) {
+      $('in-org-relevance').addEventListener('change', function () {
+        syncDerivations();
+        invalidateReview();
+      });
+    }
     $('in-run-id').addEventListener('input', validateRunId);
     $('brief-new').addEventListener('input', function (e) {
       if (e.target.id !== 'approve-confirm' && e.target.id !== 'in-approval-analyst') invalidateReview();
@@ -436,6 +453,7 @@
     { key: 'geo', label: 'Geography', ids: ['in-geo'], kind: 'text' },
     { key: 'window', label: 'Time window', ids: ['in-from', 'in-to'], kind: 'dates' },
     { key: 'output', label: 'Deliverable', ids: ['in-output'], kind: 'output' },
+    { key: 'orgRelevance', label: 'Vestas implications', ids: ['in-org-relevance'], kind: 'toggle' },
     { key: 'topic', label: 'Research topic', ids: ['in-topic'], kind: 'text', why: 'Derived from your thesis.' },
     { key: 'rationale', label: 'Thesis connection', ids: ['in-rationale'], kind: 'text', why: 'Proposed by Copilot for your review.' }
   ];
@@ -443,6 +461,7 @@
   function rowValue(row) {
     if (row.kind === 'dates') return $('in-from').value + ' → ' + $('in-to').value;
     if (row.kind === 'output') return $('in-output').selectedOptions[0].textContent;
+    if (row.kind === 'toggle') return includeOrgRelevanceValue() ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)';
     return $(row.ids[0]).value;
   }
   function liveInput(source, cls) {
@@ -476,6 +495,18 @@
       sel.setAttribute('aria-label', row.label);
       sel.addEventListener('change', function () { $('in-output').value = sel.value; invalidateReview(); });
       wrap.appendChild(sel);
+    } else if (row.kind === 'toggle') {
+      var chkLabel = el('label', 'check');
+      var chk = el('input');
+      chk.type = 'checkbox';
+      chk.checked = includeOrgRelevanceValue();
+      chk.addEventListener('change', function () {
+        if ($('in-org-relevance')) $('in-org-relevance').checked = chk.checked;
+        syncDerivations();
+        invalidateReview();
+      });
+      add(chkLabel, chk, el('span', null, 'Include Vestas implications'));
+      wrap.appendChild(chkLabel);
     } else {
       var input = liveInput($(row.ids[0]));
       input.setAttribute('aria-label', row.label);
@@ -732,9 +763,12 @@
     add(scope, C.kv([
       ['Purpose', s.purpose], ['Threat topic', s.threatTopic], ['Audience', s.audience], ['Geographies', (s.geographies || []).join(', ')],
       ['Time window', (s.from || '').slice(0, 10) + ' → ' + (s.to || '').slice(0, 10)], ['Deliverable', capital(s.requestedOutput)],
+      s.includeOrganizationalRelevance === null || s.includeOrganizationalRelevance === undefined
+        ? null
+        : ['Vestas implications', s.includeOrganizationalRelevance ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)'],
       ['Why it matters', b.question ? b.question.rationale : ''],
       ['Approved', (s.approvedBy || '') + (s.approvedAt ? ' · ' + when(s.approvedAt) : '')]
-    ]));
+    ].filter(Boolean)));
     scope.lastChild.className = 'facts';
     main.appendChild(scope);
 
@@ -1112,10 +1146,41 @@
     }
     if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
   }
+  var ORG_DOMAIN_LABEL = { 'both': 'CTI & Physical', 'cti': 'CTI', 'physical-security': 'Physical Security' };
+  var ORG_CATEGORY_LABEL = { 'footprint': 'Footprint', 'operations': 'Operations', 'market': 'Market', 'technology': 'Technology', 'supply-chain': 'Supply chain' };
+  var ORG_RELEVANCE_MARK = {
+    'direct': ['attention', 'Direct relevance'],
+    'indirect': ['partial', 'Indirect relevance'],
+    'watch': ['unclear', 'Situational watch'],
+    'none': ['covered', 'No Vestas exposure identified']
+  };
+  function domainLabel(domain) { return ORG_DOMAIN_LABEL[domain] || capital(humanise(domain || 'both')); }
+  function categoryLabel(cat) { return ORG_CATEGORY_LABEL[cat] || capital(humanise(cat || '')); }
+  function orgRelevanceMark(level) {
+    var pair = ORG_RELEVANCE_MARK[level] || ['unclear', capital(humanise(level || 'watch'))];
+    return el('span', 'mark ' + pair[0], pair[1]);
+  }
+
   function memoAnchors(m) {
     var list = [];
-    function push(text, claimIds, source) {
-      if (text && text.length > 12 && claimIds && claimIds.length) list.push({ text: text, claimIds: claimIds, source: source });
+    var byText = {};
+    function push(text, claimIds, source, contextCards, pathway) {
+      if (!text || text.length <= 12 || !claimIds || !claimIds.length) return;
+      if (byText[text]) {
+        if (contextCards && contextCards.length && (!byText[text].contextCards || !byText[text].contextCards.length)) {
+          byText[text].contextCards = contextCards;
+          byText[text].pathway = pathway || null;
+        }
+        return;
+      }
+      var item = { text: text, claimIds: claimIds, source: source, contextCards: contextCards || [], pathway: pathway || null };
+      byText[text] = item;
+      list.push(item);
+    }
+    if (m.organizationalImplications && Array.isArray(m.organizationalImplications.pathways)) {
+      m.organizationalImplications.pathways.forEach(function (p) {
+        if (p && p.statement) push(p.statement, p.claimIds, p, p.contextCards || [], p);
+      });
     }
     ['bluf', 'keyJudgments', 'situation', 'analysis', 'uncertainties', 'indicators'].forEach(function (k) {
       (m[k] || []).forEach(function (s) { push(s.text, s.claimIds, s); });
@@ -1306,18 +1371,161 @@
       add(card, el('blockquote', 'claim-hover-quote', '“' + quote + '”'));
     }
 
+    if (anchor.contextCards && anchor.contextCards.length) {
+      var primaryCard = anchor.contextCards[0];
+      var ctxBox = el('div', 'claim-hover-context');
+      var ctxHead = el('div', 'claim-hover-context-head');
+      add(ctxHead,
+        el('span', null, 'Vestas context basis' + (anchor.contextCards.length > 1 ? ' (+' + (anchor.contextCards.length - 1) + ')' : '')),
+        el('span', null, categoryLabel(primaryCard.category) + ' · ' + domainLabel(primaryCard.domain)));
+      var stmt = String(primaryCard.statement || '').trim();
+      add(ctxBox,
+        ctxHead,
+        el('strong', null, primaryCard.title || primaryCard.id),
+        stmt ? el('span', 'meta', stmt.length > 150 ? stmt.slice(0, 147).trim() + '…' : stmt) : null);
+      card.appendChild(ctxBox);
+    }
+
     var caveatLine = hasCaveat ? anchorLeadCaveat(anchor, m) : '';
     if (caveatLine) {
       add(card, el('p', 'claim-hover-caveat', caveatLine));
     }
 
     var foot = el('div', 'claim-hover-foot');
-    add(foot, el('span', 'meta', 'Click sentence to pin all quotes'));
+    add(foot, el('span', 'meta', anchor.contextCards && anchor.contextCards.length
+      ? 'Click to pin external quotes & Vestas context'
+      : 'Click sentence to pin all quotes'));
     if (firstExternalUrl && ctx.journey) {
       var ext = sourceAccessLink(ctx.journey, firstExternalUrl, 'Open source');
       if (ext) foot.appendChild(ext);
     }
     card.appendChild(foot);
+  }
+
+  var ORG_HORIZON_LABEL = { 'immediate': 'Immediate', 'near-term': 'Near-term', 'medium-term': 'Medium-term' };
+  function horizonLabel(h) { return ORG_HORIZON_LABEL[h] || capital(humanise(h || 'near-term')); }
+
+  function renderOrganizationalImplicationsBox(org, ctx) {
+    var orgName = org.organizationName || 'Vestas';
+    var box = el('section', 'vestas-implications');
+    box.id = 'vestas-implications';
+    box.setAttribute('aria-labelledby', 'h-vestas-implications');
+
+    var head = el('div', 'vestas-imp-head');
+    var h4 = el('h4', null, 'Implications for ' + orgName);
+    h4.id = 'h-vestas-implications';
+    var badges = el('div', 'vestas-imp-badges');
+    add(badges, orgRelevanceMark(org.overallRelevance));
+    if (org.contextPackVersion) {
+      add(badges, el('span', 'meta', 'Context pack v' + org.contextPackVersion));
+    }
+    add(head, h4, badges);
+    box.appendChild(head);
+
+    if (org.headline) {
+      add(box, el('p', 'vestas-imp-headline', org.headline));
+    }
+
+    var pathways = Array.isArray(org.pathways) ? org.pathways : [];
+    if (pathways.length) {
+      var ul = el('ul', 'vestas-imp-list');
+      pathways.forEach(function (p) {
+        if (!p || !p.statement) return;
+        var li = el('li', 'vestas-imp-item');
+        var metaRow = el('div', 'vestas-imp-meta');
+        add(metaRow,
+          orgRelevanceMark(p.relevance),
+          el('span', null, categoryLabel(p.category)),
+          p.horizon ? el('span', null, horizonLabel(p.horizon) + ' horizon') : null);
+        li.appendChild(metaRow);
+
+        var anchor = (ctx.anchors || []).filter(function (a) { return a.text === p.statement; })[0] || {
+          text: p.statement,
+          claimIds: p.claimIds || [],
+          source: p,
+          contextCards: p.contextCards || [],
+          pathway: p
+        };
+
+        var stmtP = el('p', 'vestas-imp-statement');
+        if (anchor.claimIds && anchor.claimIds.length && ctx.select) {
+          ctx.used[anchor.claimIds.join(',')] = true;
+          if (ctx.order) ctx.order.push(anchor);
+          var selected = Boolean(ctx.selected && ctx.selected.text === anchor.text);
+          var btn = el('span', 'claim' + (ctx.mode === 'confidence' ? ' is-audit ' + anchorShade(anchor, ctx.memo) : ''));
+          btn.setAttribute('role', 'button');
+          btn.tabIndex = 0;
+          btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+          if (selected && ctx.pinned) btn.setAttribute('data-pinned', 'true');
+          btn.addEventListener('click', function () { ctx.select(anchor, 0); });
+          btn.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.select(anchor, 0); }
+          });
+          if (ctx.hover) {
+            btn.addEventListener('mouseenter', function () { ctx.hover(anchor, btn); });
+            btn.addEventListener('focus', function () { ctx.hover(anchor, btn); });
+            btn.addEventListener('mouseleave', function () { ctx.unhover(); });
+            btn.addEventListener('blur', function () { ctx.unhover(); });
+          }
+          inlineMarkdown(btn, p.statement);
+          stmtP.appendChild(btn);
+        } else {
+          inlineMarkdown(stmtP, p.statement);
+        }
+        li.appendChild(stmtP);
+
+        if (p.mechanism) {
+          add(li, el('p', 'vestas-imp-mechanism', p.mechanism));
+        }
+
+        var lineage = el('div', 'vestas-imp-lineage');
+        var nums = ctx.refs ? sourceRefs(anchor, ctx) : [];
+        nums.forEach(function (n) {
+          var src = ctx.byNum && ctx.byNum[n];
+          var srcChip = el('button', 'claim-hover-src', '[' + n + '] ' + shortPublisher(src));
+          srcChip.type = 'button';
+          srcChip.title = 'Inspect quote from ' + ((src && src.title) || ('Source ' + n));
+          if (ctx.select) {
+            srcChip.addEventListener('click', function () { ctx.select(anchor, n); });
+          }
+          lineage.appendChild(srcChip);
+        });
+        (p.contextCards || []).forEach(function (cc) {
+          var ctxChip = el('button', 'vestas-ctx-chip', orgName + ' · ' + (cc.title || cc.id));
+          ctxChip.type = 'button';
+          ctxChip.title = categoryLabel(cc.category) + ' (' + domainLabel(cc.domain) + '): ' + (cc.statement || '');
+          if (ctx.select) {
+            ctxChip.addEventListener('click', function () { ctx.select(anchor, 0); });
+          }
+          lineage.appendChild(ctxChip);
+        });
+        if (lineage.childNodes.length) li.appendChild(lineage);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+
+    var verifyItems = [];
+    var seenVerify = {};
+    function pushVerify(v) {
+      var clean = String(v || '').trim();
+      var key = clean.toLowerCase();
+      if (!clean || seenVerify[key]) return;
+      seenVerify[key] = true;
+      verifyItems.push(clean);
+    }
+    (org.internalVerificationGaps || []).forEach(pushVerify);
+    if (verifyItems.length) {
+      var verWrap = el('div', 'vestas-imp-verify');
+      add(verWrap, el('h5', null, 'Verify internally'));
+      var verList = el('ul', 'vestas-verify-list');
+      verifyItems.forEach(function (item) {
+        add(verList, el('li', null, item));
+      });
+      verWrap.appendChild(verList);
+      box.appendChild(verWrap);
+    }
+    return box;
   }
 
   function renderMarkdown(text, ctx) {
@@ -1326,6 +1534,8 @@
     var para = [];
     var list = null;
     var section = '';
+    var skipOrgSection = false;
+    var orgMounted = false;
     function matchJudgement(item, m) {
       var bare = stripReaderNoise(item).replace(/\s*\(\s*[a-z-]+ confidence\s*\)\s*$/i, '').trim();
       return (m.keyJudgments || []).filter(function (k) { return k.text === bare; })[0] || null;
@@ -1384,10 +1594,31 @@
       var h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
       var li = /^\s*(?:([-*+])|\d+[.)])\s+(.*)$/.exec(line);
       if (h) {
+        if (skipOrgSection && h[1].length > 2) return;
         flush();
-        if (h[1].length === 1) { add(root, el('h3', 'doc-title', h[2])); if (!isV4 && ctx.subtitle) add(root, el('p', 'doc-meta', ctx.subtitle)); }
-        else if (h[1].length === 2) { section = h[2].toLowerCase(); container = el('section'); add(container, el('h4', null, h[2])); root.appendChild(container); }
-        else add(container, el('h5', null, h[2]));
+        if (h[1].length === 1) {
+          skipOrgSection = false;
+          add(root, el('h3', 'doc-title', h[2]));
+          if (!isV4 && ctx.subtitle) add(root, el('p', 'doc-meta', ctx.subtitle));
+        } else if (h[1].length === 2) {
+          if (ctx.memo && ctx.memo.organizationalImplications && /^implications for /i.test(h[2])) {
+            skipOrgSection = true;
+            if (!orgMounted) {
+              root.appendChild(renderOrganizationalImplicationsBox(ctx.memo.organizationalImplications, ctx));
+              orgMounted = true;
+            }
+            return;
+          }
+          skipOrgSection = false;
+          section = h[2].toLowerCase();
+          container = el('section');
+          add(container, el('h4', null, h[2]));
+          root.appendChild(container);
+        } else {
+          add(container, el('h5', null, h[2]));
+        }
+      } else if (skipOrgSection) {
+        return;
       } else if (li) {
         var tag = li[1] ? 'ul' : 'ol';
         if (para.length || (list && list.tag !== tag)) flush();
@@ -1403,6 +1634,9 @@
       }
     });
     flush();
+    if (ctx.memo && ctx.memo.organizationalImplications && !orgMounted) {
+      root.appendChild(renderOrganizationalImplicationsBox(ctx.memo.organizationalImplications, ctx));
+    }
     return root;
   }
 
@@ -1566,7 +1800,10 @@
   function quoteInspector(m, j, sel, refInfo) {
     var sec = el('div', 'panel-sec');
     sec.id = 'quote-inspector';
-    add(sec, C.sectionHead('Source & quote inspector', 'h3', el('span', 'meta', sel ? plural(sel.claimIds.length, 'claim') : '')));
+    var selSummary = sel
+      ? [plural(sel.claimIds.length, 'claim'), (sel.contextCards && sel.contextCards.length) ? plural(sel.contextCards.length, 'context card') : ''].filter(Boolean).join(' · ')
+      : '';
+    add(sec, C.sectionHead('Source & quote inspector', 'h3', el('span', 'meta', selSummary)));
     if (!sel) {
       add(sec, el('p', 'meta', 'Hover any sentence in the memo to preview its sources, or click a sentence (or press J / K) to pin its verbatim quotes here.'));
       return sec;
@@ -1623,6 +1860,25 @@
         sec.appendChild(cavBox);
       }
     });
+
+    if (sel.contextCards && sel.contextCards.length) {
+      var ctxSec = el('div', 'inspector-context');
+      add(ctxSec, el('div', 'form-label', 'Vestas context basis (' + sel.contextCards.length + ')'));
+      sel.contextCards.forEach(function (cc) {
+        var item = el('div', 'inspector-context-item');
+        var head = el('div', 'inspector-context-head');
+        add(head,
+          el('strong', null, cc.title || cc.id),
+          el('span', 'meta', categoryLabel(cc.category) + ' · ' + domainLabel(cc.domain)));
+        add(item, head, el('p', 'prose', cc.statement || ''));
+        if (Array.isArray(cc.dataPoints) && cc.dataPoints.length) {
+          var dpSummary = cc.dataPoints.map(function (dp) { return dp.label; }).filter(Boolean).join(' · ');
+          if (dpSummary) item.appendChild(el('p', 'meta inspector-datapoints', dpSummary));
+        }
+        ctxSec.appendChild(item);
+      });
+      sec.appendChild(ctxSec);
+    }
     return sec;
   }
 
@@ -1848,6 +2104,7 @@
     'evidence.admission.approved': 'Source admitted as evidence',
     'evidence.admission.rejected': 'Source excluded',
     'synthesis.build.recorded': 'Synthesis built',
+    'org.relevance.recorded': 'Vestas implications assessed',
     'memo.recorded': 'Memo written'
   };
   function eventLabel(type) {
@@ -1873,6 +2130,7 @@
     'build': 'Synthesis',
     'challenge': 'Challenge',
     'adjudicate': 'Adjudication',
+    'org relevance': 'Vestas implications',
     'key judgements': 'Key judgements',
     'memo': 'Memo',
     'verification': 'Verification',
@@ -2104,8 +2362,45 @@
   };
 
   /* ================= Settings ================= */
-  var settingsState = { data: null, loading: false, error: '', openKey: '', formError: '', draft: '', reveal: false, checks: {}, checking: {}, saving: false, savingConfig: {}, note: '' };
+  var settingsState = {
+    data: null,
+    contextPack: null,
+    ctxFilter: { category: 'all', domain: 'all', search: '' },
+    ctxSelectedId: '',
+    ctxEditingId: '',
+    ctxDraft: null,
+    ctxDpEdit: null,
+    ctxDpError: '',
+    ctxSaving: false,
+    ctxError: '',
+    ctxNote: '',
+    loading: false,
+    error: '',
+    openKey: '',
+    formError: '',
+    draft: '',
+    reveal: false,
+    checks: {},
+    checking: {},
+    saving: false,
+    savingConfig: {},
+    note: ''
+  };
   var ANALYST_KEY = 'cti_reviewer_id';
+  var CTX_CATEGORIES = [
+    ['all', 'All'],
+    ['footprint', 'Footprint'],
+    ['operations', 'Operations'],
+    ['market', 'Market'],
+    ['technology', 'Technology'],
+    ['supply-chain', 'Supply chain']
+  ];
+  var CTX_DOMAINS = [
+    ['all', 'All'],
+    ['both', 'CTI & Physical'],
+    ['cti', 'CTI'],
+    ['physical-security', 'Physical']
+  ];
 
   function settingsRequest(path, body) {
     var opts = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -2120,9 +2415,15 @@
     settingsState.loading = true;
     settingsState.error = '';
     renderSettings();
-    return settingsRequest('/api/settings').then(function (data) {
+    var pSettings = settingsRequest('/api/settings').then(function (data) {
       settingsState.data = data;
-    }).catch(function (err) {
+    });
+    var pContext = settingsRequest('/api/context-pack').then(function (cp) {
+      settingsState.contextPack = cp;
+    }).catch(function () {
+      /* optional in isolated tests without /api/context-pack */
+    });
+    return Promise.all([pSettings, pContext]).catch(function (err) {
       settingsState.error = err.message || 'Could not load settings.';
     }).then(function () {
       settingsState.loading = false;
@@ -2364,37 +2665,830 @@
     add(sec, head, facts, el('p', 'meta', 'To use a different folder, restart the dashboard with that folder\u2019s path.'));
     return sec;
   }
+  function makeContextCardId(title, cards) {
+    var slug = String(title || 'exposure').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'exposure';
+    var base = 'ctx-' + slug;
+    var taken = {};
+    (cards || []).forEach(function (c) { taken[c.id] = true; });
+    if (!taken[base]) return base;
+    var n = 2;
+    while (taken[base + '-' + n]) n += 1;
+    return base + '-' + n;
+  }
+  function cleanDataPoints(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var out = [];
+    rawList.forEach(function (item) {
+      if (!item || typeof item !== 'object') return;
+      var label = String(item.label || '').trim().slice(0, 120);
+      var detail = String(item.detail || '').trim().slice(0, 220);
+      if (!label || out.length >= 40) return;
+      var dp = { label: label };
+      if (detail) dp.detail = detail;
+      out.push(dp);
+    });
+    return out;
+  }
+  function cleanContextCard(raw) {
+    var card = {
+      id: String(raw.id || '').trim(),
+      category: String(raw.category || 'operations').trim(),
+      domain: String(raw.domain || 'both').trim(),
+      title: String(raw.title || '').trim(),
+      statement: String(raw.statement || '').trim(),
+      enabled: Boolean(raw.enabled)
+    };
+    var dps = cleanDataPoints(raw.dataPoints);
+    if (dps.length) card.dataPoints = dps;
+    return card;
+  }
+  function persistContextCards(nextCards, noteMsg) {
+    var cp = settingsState.contextPack;
+    if (!cp || !cp.pack) return Promise.resolve();
+    var enabledCount = nextCards.filter(function (c) { return c.enabled; }).length;
+    if (!nextCards.length || enabledCount < 1) {
+      settingsState.ctxError = 'Keep at least one exposure card enabled so Vestas implications have a governed context basis.';
+      renderSettings();
+      return Promise.resolve();
+    }
+    settingsState.ctxSaving = true;
+    settingsState.ctxError = '';
+    renderSettings();
+    var payload = {
+      updatedBy: C.analyst() || 'local-analyst',
+      pack: {
+        id: cp.pack.id,
+        organizationName: cp.pack.organizationName,
+        governanceNote: cp.pack.governanceNote,
+        cards: nextCards.map(cleanContextCard)
+      }
+    };
+    return settingsRequest('/api/context-pack', payload).then(function (res) {
+      settingsState.contextPack = {
+        pack: res.pack,
+        source: res.source || 'local-override',
+        starterCardCount: res.starterCardCount || cp.starterCardCount
+      };
+      settingsState.ctxEditingId = '';
+      settingsState.ctxDraft = null;
+      settingsState.ctxDpEdit = null;
+      settingsState.ctxDpError = '';
+      settingsState.ctxNote = noteMsg || ('Vestas context pack saved (v' + res.pack.version + ').');
+    }).catch(function (err) {
+      settingsState.ctxError = err.message || 'Could not save context pack.';
+    }).then(function () {
+      settingsState.ctxSaving = false;
+      renderSettings();
+    });
+  }
+  function resetContextPackToStarter() {
+    if (!window.confirm('Reset the Vestas exposure context pack to the repository starter pack? Your local card customisations in this run folder will be removed.')) return;
+    settingsState.ctxSaving = true;
+    settingsState.ctxError = '';
+    renderSettings();
+    settingsRequest('/api/context-pack/reset', { updatedBy: C.analyst() || 'local-analyst' }).then(function (res) {
+      settingsState.contextPack = {
+        pack: res.pack,
+        source: res.source || 'starter',
+        starterCardCount: res.starterCardCount
+      };
+      settingsState.ctxEditingId = '';
+      settingsState.ctxDraft = null;
+      settingsState.ctxDpEdit = null;
+      settingsState.ctxDpError = '';
+      settingsState.ctxNote = 'Reset to starter context pack (v' + res.pack.version + ').';
+    }).catch(function (err) {
+      settingsState.ctxError = err.message || 'Could not reset context pack.';
+    }).then(function () {
+      settingsState.ctxSaving = false;
+      renderSettings();
+    });
+  }
+  function contextCardEditor(isNew, cards) {
+    var draft = settingsState.ctxDraft || { id: '', category: 'operations', domain: 'both', title: '', statement: '', enabled: true };
+    var wrap = el('form', isNew ? 'ctx-editor-standalone' : 'ctx-editor');
+    wrap.noValidate = true;
+    var grid = el('div', 'ctx-editor-grid');
+
+    var fTitle = el('div', 'field ctx-wide');
+    var titleId = 'ctx-edit-title';
+    var lTitle = el('label', null, 'Card title');
+    lTitle.setAttribute('for', titleId);
+    var inTitle = el('input');
+    inTitle.id = titleId;
+    inTitle.type = 'text';
+    inTitle.maxLength = 160;
+    inTitle.placeholder = 'e.g. Offshore service vessel & port operations';
+    inTitle.value = draft.title || '';
+    inTitle.addEventListener('input', function () { draft.title = inTitle.value; });
+    add(fTitle, lTitle, inTitle);
+
+    var fCat = el('div', 'field');
+    var catId = 'ctx-edit-category';
+    var lCat = el('label', null, 'Category');
+    lCat.setAttribute('for', catId);
+    var selCat = el('select');
+    selCat.id = catId;
+    CTX_CATEGORIES.slice(1).forEach(function (pair) {
+      var opt = el('option', null, pair[1]);
+      opt.value = pair[0];
+      if (draft.category === pair[0]) opt.selected = true;
+      selCat.appendChild(opt);
+    });
+    selCat.addEventListener('change', function () { draft.category = selCat.value; });
+    add(fCat, lCat, selCat);
+
+    var fDom = el('div', 'field');
+    var domId = 'ctx-edit-domain';
+    var lDom = el('label', null, 'Team scope');
+    lDom.setAttribute('for', domId);
+    var selDom = el('select');
+    selDom.id = domId;
+    [['both', 'CTI & Physical Security'], ['cti', 'CTI'], ['physical-security', 'Physical Security']].forEach(function (pair) {
+      var opt = el('option', null, pair[1]);
+      opt.value = pair[0];
+      if (draft.domain === pair[0]) opt.selected = true;
+      selDom.appendChild(opt);
+    });
+    selDom.addEventListener('change', function () { draft.domain = selDom.value; });
+    add(fDom, lDom, selDom);
+
+    var fStmt = el('div', 'field ctx-wide');
+    var stmtId = 'ctx-edit-statement';
+    var lStmt = el('label', null, 'Strategic exposure statement');
+    lStmt.setAttribute('for', stmtId);
+    var inStmt = el('textarea');
+    inStmt.id = stmtId;
+    inStmt.rows = 4;
+    inStmt.maxLength = 600;
+    inStmt.placeholder = 'High-level description of how Vestas operates in this area (non-evidentiary context, never a substitute for external reporting)…';
+    inStmt.value = draft.statement || '';
+    inStmt.addEventListener('input', function () { draft.statement = inStmt.value; });
+    add(fStmt, lStmt, inStmt);
+
+    add(grid, fTitle, fCat, fDom, fStmt);
+
+    var fDp = el('div', 'field ctx-wide ctx-editor-dp');
+    var dpHead = el('div', 'ctx-dp-head');
+    var draftDps = Array.isArray(draft.dataPoints) ? draft.dataPoints : [];
+    draft.dataPoints = draftDps;
+    add(dpHead,
+      el('label', null, 'Data points (optional)'),
+      C.linkButton('+ Add row', function () {
+        if (draft.dataPoints.length >= 40) return;
+        draft.dataPoints.push({ label: '', detail: '' });
+        renderSettings();
+      }));
+    fDp.appendChild(dpHead);
+    if (draftDps.length) {
+      var dpRows = el('div', 'ctx-editor-dp-rows');
+      draftDps.forEach(function (dpItem, dpIdx) {
+        var r = el('div', 'ctx-editor-dp-row');
+        var inL = el('input');
+        inL.type = 'text';
+        inL.maxLength = 120;
+        inL.placeholder = 'Site, port, corridor, material, or regime';
+        inL.setAttribute('aria-label', 'Data point ' + (dpIdx + 1) + ' name');
+        inL.value = dpItem.label || '';
+        inL.addEventListener('input', function () { dpItem.label = inL.value; });
+
+        var inD = el('input');
+        inD.type = 'text';
+        inD.maxLength = 220;
+        inD.placeholder = 'Short note (optional)';
+        inD.setAttribute('aria-label', 'Data point ' + (dpIdx + 1) + ' note');
+        inD.value = dpItem.detail || '';
+        inD.addEventListener('input', function () { dpItem.detail = inD.value; });
+
+        var rmRow = C.linkButton('Remove', function () {
+          draft.dataPoints.splice(dpIdx, 1);
+          renderSettings();
+        });
+        rmRow.classList.add('ctx-dp-remove');
+        add(r, inL, inD, rmRow);
+        dpRows.appendChild(r);
+      });
+      fDp.appendChild(dpRows);
+    } else {
+      fDp.appendChild(el('p', 'meta ctx-dp-empty', 'Add concrete sites, ports, corridors, or regulatory frameworks if applicable.'));
+    }
+    grid.appendChild(fDp);
+    wrap.appendChild(grid);
+
+    if (settingsState.ctxError) {
+      var err = el('p', 'reason-error', settingsState.ctxError);
+      err.setAttribute('role', 'alert');
+      wrap.appendChild(err);
+    }
+
+    var btns = el('div', 'btn-row');
+    btns.style.marginTop = '12px';
+    var saveBtn = el('button', 'btn-primary', settingsState.ctxSaving ? 'Saving…' : (isNew ? 'Add card' : 'Save card'));
+    saveBtn.type = 'submit';
+    saveBtn.disabled = settingsState.ctxSaving;
+    add(btns, saveBtn, C.linkButton('Cancel', function () {
+      settingsState.ctxEditingId = '';
+      settingsState.ctxDraft = null;
+      settingsState.ctxError = '';
+      renderSettings();
+    }));
+    wrap.appendChild(btns);
+
+    wrap.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var title = String(draft.title || '').trim();
+      var statement = String(draft.statement || '').trim();
+      if (title.length < 3) {
+        settingsState.ctxError = 'Enter a short card title (at least 3 characters).';
+        renderSettings();
+        return;
+      }
+      if (statement.length < 12) {
+        settingsState.ctxError = 'Enter a strategic exposure statement (at least 12 characters).';
+        renderSettings();
+        return;
+      }
+      var nextCard = cleanContextCard({
+        id: isNew ? makeContextCardId(title, cards) : draft.id,
+        category: draft.category,
+        domain: draft.domain,
+        title: title,
+        statement: statement,
+        dataPoints: draft.dataPoints,
+        enabled: draft.enabled !== false
+      });
+      settingsState.ctxSelectedId = nextCard.id;
+      var nextCards = isNew
+        ? [nextCard].concat(cards)
+        : cards.map(function (c) { return c.id === nextCard.id ? nextCard : c; });
+      persistContextCards(nextCards, (isNew ? 'Added "' : 'Updated "') + title + '".');
+    });
+    return wrap;
+  }
+  function vestasContextSection() {
+    var cp = settingsState.contextPack;
+    if (!cp || !cp.pack) return null;
+    var pack = cp.pack;
+    var cards = pack.cards || [];
+    var enabledCount = cards.filter(function (c) { return c.enabled; }).length;
+    var isOverride = cp.source === 'local-override';
+
+    var sec = el('section', 'settings-section context-pack-section');
+    sec.id = 'vestas-context-pack';
+    sec.setAttribute('aria-labelledby', 'h-set-context-pack');
+
+    var headerWrap = el('div', 'ctx-header');
+    var headerCopy = el('div', 'ctx-header-copy');
+    var titleRow = el('div', 'ctx-title-row');
+    var h2 = el('h2', null, (pack.organizationName || 'Vestas') + ' exposure context pack');
+    h2.id = 'h-set-context-pack';
+    add(titleRow,
+      h2,
+      el('span', 'mark ' + (isOverride ? 'done' : 'covered'), (isOverride ? 'Customised locally' : 'Starter pack') + ' · v' + pack.version),
+      el('span', 'meta figures', enabledCount + ' of ' + cards.length + ' enabled'));
+    add(headerCopy,
+      titleRow,
+      el('p', 'meta prose', pack.governanceNote || 'Strategic organizational exposure context for CTI and Physical Security memos. Treated strictly as non-evidentiary context — never as external factual proof.'));
+
+    var headerActions = el('div', 'ctx-header-actions');
+    if (isOverride) {
+      var resetBtn = C.linkButton('Reset to starter pack', resetContextPackToStarter);
+      resetBtn.id = 'btn-reset-context-pack';
+      headerActions.appendChild(resetBtn);
+    }
+    var addBtn = el('button', settingsState.ctxEditingId ? 'btn-secondary' : 'btn-primary', 'Add exposure card');
+    addBtn.id = 'btn-add-context-card';
+    addBtn.type = 'button';
+    addBtn.disabled = settingsState.ctxSaving || settingsState.ctxEditingId === '__new__' || cards.length >= 60;
+    addBtn.addEventListener('click', function () {
+      settingsState.ctxEditingId = '__new__';
+      settingsState.ctxError = '';
+      settingsState.ctxDraft = {
+        id: '',
+        category: settingsState.ctxFilter.category !== 'all' ? settingsState.ctxFilter.category : 'operations',
+        domain: settingsState.ctxFilter.domain !== 'all' ? settingsState.ctxFilter.domain : 'both',
+        title: '',
+        statement: '',
+        enabled: true
+      };
+      renderSettings();
+    });
+    headerActions.appendChild(addBtn);
+    add(headerWrap, headerCopy, headerActions);
+    sec.appendChild(headerWrap);
+
+    if (settingsState.ctxNote) {
+      var noteEl = el('p', 'meta', settingsState.ctxNote);
+      noteEl.setAttribute('role', 'status');
+      sec.appendChild(noteEl);
+    }
+    if (settingsState.ctxError && !settingsState.ctxEditingId) {
+      var topErr = el('p', 'meta fail', settingsState.ctxError);
+      topErr.setAttribute('role', 'alert');
+      sec.appendChild(topErr);
+    }
+
+    var toolbar = el('div', 'ctx-toolbar');
+    var filtersWrap = el('div', 'ctx-toolbar-filters');
+    var catGroup = el('div', 'ctx-seg');
+    catGroup.setAttribute('role', 'group');
+    catGroup.setAttribute('aria-label', 'Filter cards by category');
+    CTX_CATEGORIES.forEach(function (pair) {
+      var count = pair[0] === 'all' ? cards.length : cards.filter(function (c) { return c.category === pair[0]; }).length;
+      var b = el('button', 'seg-btn', pair[1]);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(settingsState.ctxFilter.category === pair[0]));
+      add(b, el('span', 'seg-count', String(count)));
+      b.addEventListener('click', function () {
+        settingsState.ctxFilter.category = pair[0];
+        renderSettings();
+      });
+      catGroup.appendChild(b);
+    });
+
+    var sep = el('span', 'ctx-toolbar-sep');
+    sep.setAttribute('aria-hidden', 'true');
+
+    var domSeg = el('div', 'ctx-seg');
+    domSeg.setAttribute('role', 'group');
+    domSeg.setAttribute('aria-label', 'Filter cards by team scope');
+    CTX_DOMAINS.forEach(function (pair) {
+      var b = el('button', 'seg-btn', pair[1]);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(settingsState.ctxFilter.domain === pair[0]));
+      b.addEventListener('click', function () {
+        settingsState.ctxFilter.domain = pair[0];
+        renderSettings();
+      });
+      domSeg.appendChild(b);
+    });
+    add(filtersWrap, catGroup, sep, domSeg);
+
+    var searchWrap = el('div', 'ctx-search-wrap');
+    searchWrap.innerHTML = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14" stroke-linecap="round"></path></svg>';
+    var searchIn = el('input', 'ctx-search');
+    searchIn.id = 'ctx-search-input';
+    searchIn.type = 'search';
+    searchIn.placeholder = 'Filter cards…';
+    searchIn.setAttribute('aria-label', 'Search exposure cards');
+    searchIn.value = settingsState.ctxFilter.search || '';
+    searchIn.addEventListener('input', function () {
+      settingsState.ctxFilter.search = searchIn.value;
+      renderSettings();
+      var again = document.getElementById('ctx-search-input');
+      if (again) {
+        again.focus();
+        try { again.setSelectionRange(again.value.length, again.value.length); } catch (e) { /* ignore */ }
+      }
+    });
+    searchWrap.appendChild(searchIn);
+    add(toolbar, filtersWrap, searchWrap);
+    sec.appendChild(toolbar);
+
+    var q = String(settingsState.ctxFilter.search || '').trim().toLowerCase();
+    var filtered = cards.filter(function (c) {
+      if (settingsState.ctxFilter.category !== 'all' && c.category !== settingsState.ctxFilter.category) return false;
+      if (settingsState.ctxFilter.domain !== 'all' && c.domain !== settingsState.ctxFilter.domain) return false;
+      if (q) {
+        var dpText = (c.dataPoints || []).map(function (dp) { return (dp.label || '') + ' ' + (dp.detail || ''); }).join(' ');
+        var hay = [c.title, c.statement, c.category, c.domain, dpText].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length && settingsState.ctxEditingId !== '__new__') {
+      var empty = el('div', 'empty-state');
+      add(empty, el('h3', null, 'No exposure cards match this filter'),
+        add(el('p'), C.linkButton('Clear filters', function () {
+          settingsState.ctxFilter = { category: 'all', domain: 'all', search: '' };
+          renderSettings();
+        })));
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    var orderedCats = CTX_CATEGORIES.slice(1).map(function (p) { return p; });
+    filtered.forEach(function (c) {
+      if (!orderedCats.some(function (p) { return p[0] === c.category; })) {
+        orderedCats.push([c.category, categoryLabel(c.category)]);
+      }
+    });
+    var visualCards = [];
+    orderedCats.forEach(function (catPair) {
+      filtered.forEach(function (c) {
+        if (c.category === catPair[0]) visualCards.push(c);
+      });
+    });
+
+    var selectedCard = null;
+    if (visualCards.length) {
+      selectedCard = visualCards.find(function (c) { return c.id === settingsState.ctxSelectedId; }) || visualCards[0];
+      settingsState.ctxSelectedId = selectedCard.id;
+    }
+
+    var split = el('div', 'ctx-split');
+    var groupsCol = el('div', 'ctx-groups');
+
+    if (!filtered.length) {
+      var emptyCol = el('div', 'empty-state');
+      add(emptyCol, el('h3', null, 'No exposure cards match this filter'),
+        add(el('p'), C.linkButton('Clear filters', function () {
+          settingsState.ctxFilter = { category: 'all', domain: 'all', search: '' };
+          renderSettings();
+        })));
+      groupsCol.appendChild(emptyCol);
+    } else {
+      orderedCats.forEach(function (catPair) {
+        var catKey = catPair[0];
+        var catTitle = catPair[1];
+        var groupCards = filtered.filter(function (c) { return c.category === catKey; });
+        if (!groupCards.length) return;
+        var enabledInGroup = groupCards.filter(function (c) { return c.enabled; }).length;
+
+        var allGroupEnabled = enabledInGroup === groupCards.length;
+        var groupCountText = allGroupEnabled ? String(groupCards.length) : (enabledInGroup + ' / ' + groupCards.length + ' active');
+
+        var groupSec = el('div', 'ctx-group');
+        groupSec.setAttribute('data-category', catKey);
+        var groupHead = el('div', 'ctx-group-head');
+        var groupLeft = el('div', 'ctx-group-title');
+        add(groupLeft, el('h3', null, catTitle), el('span', 'meta figures', groupCountText));
+
+        var groupAction = C.linkButton(allGroupEnabled ? 'Disable group' : 'Enable group', function () {
+          var wantEnabled = !allGroupEnabled;
+          var idsInGroup = {};
+          groupCards.forEach(function (gc) { idsInGroup[gc.id] = true; });
+          var next = cards.map(function (c) {
+            return idsInGroup[c.id] ? Object.assign({}, c, { enabled: wantEnabled }) : c;
+          });
+          persistContextCards(next, (wantEnabled ? 'Enabled ' : 'Disabled ') + groupCards.length + ' ' + catTitle.toLowerCase() + ' cards.');
+        });
+        groupAction.classList.add('ctx-group-toggle');
+        groupAction.disabled = settingsState.ctxSaving;
+        groupAction.setAttribute('aria-label', (allGroupEnabled ? 'Disable all ' : 'Enable all ') + catTitle + ' cards');
+
+        add(groupHead, groupLeft, groupAction);
+        groupSec.appendChild(groupHead);
+
+        var list = el('ul', 'ctx-list');
+        groupCards.forEach(function (card) {
+          var isSelected = settingsState.ctxEditingId !== '__new__' && selectedCard && selectedCard.id === card.id;
+          var li = el('li', 'ctx-row' + (card.enabled ? '' : ' is-disabled') + (isSelected ? ' is-selected' : ''));
+          li.setAttribute('data-card-id', card.id);
+
+          var selectBtn = el('button', 'ctx-row-select');
+          selectBtn.type = 'button';
+          if (isSelected) selectBtn.setAttribute('aria-current', 'true');
+          var rowRight = el('span', 'ctx-row-right');
+          if (!card.enabled) {
+            rowRight.appendChild(el('span', 'ctx-off-label', 'Off'));
+          }
+          var dpCount = Array.isArray(card.dataPoints) ? card.dataPoints.length : 0;
+          var dpBadge = el('span', 'ctx-dp-count figures', dpCount > 0 ? String(dpCount) : '');
+          if (dpCount > 0) {
+            dpBadge.title = dpCount + (dpCount === 1 ? ' data point' : ' data points');
+          } else {
+            dpBadge.setAttribute('aria-hidden', 'true');
+          }
+          rowRight.appendChild(dpBadge);
+          rowRight.appendChild(el('span', 'ctx-scope-tag', domainLabel(card.domain)));
+          add(selectBtn, el('span', 'ctx-row-title', card.title), rowRight);
+          selectBtn.addEventListener('click', function () {
+            settingsState.ctxSelectedId = card.id;
+            settingsState.ctxDpEdit = null;
+            settingsState.ctxDpError = '';
+            if (settingsState.ctxEditingId && settingsState.ctxEditingId !== card.id) {
+              settingsState.ctxEditingId = '';
+              settingsState.ctxDraft = null;
+              settingsState.ctxError = '';
+            }
+            renderSettings();
+          });
+          selectBtn.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+            var allBtns = Array.prototype.slice.call(sec.querySelectorAll('.ctx-row-select'));
+            var idx = allBtns.indexOf(selectBtn);
+            if (idx < 0) return;
+            var nextIdx = ev.key === 'ArrowDown' ? Math.min(allBtns.length - 1, idx + 1) : Math.max(0, idx - 1);
+            if (nextIdx === idx) return;
+            ev.preventDefault();
+            var nextRow = allBtns[nextIdx].closest('.ctx-row');
+            var nextId = nextRow && nextRow.getAttribute('data-card-id');
+            if (!nextId) return;
+            settingsState.ctxSelectedId = nextId;
+            settingsState.ctxDpEdit = null;
+            settingsState.ctxDpError = '';
+            if (settingsState.ctxEditingId) {
+              settingsState.ctxEditingId = '';
+              settingsState.ctxDraft = null;
+              settingsState.ctxError = '';
+            }
+            renderSettings();
+            var refocused = sec.querySelector('.ctx-row[data-card-id="' + nextId + '"] .ctx-row-select');
+            if (refocused) refocused.focus();
+          });
+
+          li.appendChild(selectBtn);
+          list.appendChild(li);
+        });
+        groupSec.appendChild(list);
+        groupsCol.appendChild(groupSec);
+      });
+    }
+
+    var detailPane = el('aside', 'ctx-detail-pane');
+    detailPane.id = 'ctx-detail-pane';
+    detailPane.setAttribute('aria-label', 'Exposure card details');
+
+    if (settingsState.ctxEditingId === '__new__') {
+      var newHead = el('div', 'ctx-detail-head');
+      add(newHead, el('h3', null, 'New exposure card'), el('span', 'meta', 'Non-evidentiary context'));
+      detailPane.appendChild(newHead);
+      detailPane.appendChild(contextCardEditor(true, cards));
+    } else if (selectedCard && settingsState.ctxEditingId === selectedCard.id) {
+      var editHead = el('div', 'ctx-detail-head');
+      add(editHead, el('h3', null, 'Edit exposure card'), el('span', 'ctx-scope-tag', categoryLabel(selectedCard.category)));
+      detailPane.appendChild(editHead);
+      detailPane.appendChild(contextCardEditor(false, cards));
+    } else if (selectedCard) {
+      var metaBar = el('div', 'ctx-detail-meta');
+      var tagsWrap = el('div', 'ctx-detail-tags');
+      add(tagsWrap,
+        el('span', 'ctx-scope-tag', categoryLabel(selectedCard.category)),
+        el('span', 'ctx-scope-tag', domainLabel(selectedCard.domain)));
+
+      var switchWrap = el('div', 'ctx-switch-wrap');
+      var switchLabel = el('span', 'meta', selectedCard.enabled ? 'Included in memos' : 'Off');
+      var switchBtn = el('button', 'ecs-switch' + (selectedCard.enabled ? ' is-checked' : ''));
+      switchBtn.id = 'btn-toggle-context-card';
+      switchBtn.type = 'button';
+      switchBtn.setAttribute('role', 'switch');
+      switchBtn.setAttribute('aria-checked', String(Boolean(selectedCard.enabled)));
+      switchBtn.setAttribute('aria-label', 'Include ' + selectedCard.title + ' in memos');
+      switchBtn.disabled = settingsState.ctxSaving;
+      var switchThumb = el('span', 'ecs-switch-thumb');
+      switchThumb.setAttribute('aria-hidden', 'true');
+      switchBtn.appendChild(switchThumb);
+      switchBtn.addEventListener('click', function () {
+        var next = cards.map(function (c) {
+          return c.id === selectedCard.id ? Object.assign({}, c, { enabled: !selectedCard.enabled }) : c;
+        });
+        persistContextCards(next, (!selectedCard.enabled ? 'Enabled "' : 'Disabled "') + selectedCard.title + '".');
+      });
+      add(switchWrap, switchLabel, switchBtn);
+      add(metaBar, tagsWrap, switchWrap);
+
+      var dTitle = el('h3', 'ctx-detail-title', selectedCard.title);
+
+      var stmtBlock = el('div', 'ctx-detail-block');
+      add(stmtBlock,
+        el('h4', 'ctx-detail-label', 'Strategic exposure statement'),
+        el('p', 'ctx-detail-body', selectedCard.statement));
+
+      var dpList = Array.isArray(selectedCard.dataPoints) ? selectedCard.dataPoints : [];
+      var activeDpEdit = (settingsState.ctxDpEdit && settingsState.ctxDpEdit.cardId === selectedCard.id) ? settingsState.ctxDpEdit : null;
+      var dpBlock = el('div', 'ctx-detail-block ctx-dp-block');
+      var dpHeader = el('div', 'ctx-dp-head');
+      var dpHeadLeft = el('div', 'ctx-dp-head-left');
+      add(dpHeadLeft, el('h4', 'ctx-detail-label', 'Data points'));
+      if (dpList.length) {
+        dpHeadLeft.appendChild(el('span', 'meta figures', String(dpList.length)));
+      }
+      var addDpBtn = C.linkButton('+ Add data point', function () {
+        settingsState.ctxDpError = '';
+        settingsState.ctxDpEdit = { cardId: selectedCard.id, index: -1, label: '', detail: '' };
+        renderSettings();
+        var inp = document.getElementById('ctx-dp-input-label');
+        if (inp) inp.focus();
+      });
+      addDpBtn.id = 'btn-add-datapoint';
+      addDpBtn.disabled = settingsState.ctxSaving || dpList.length >= 40;
+      add(dpHeader, dpHeadLeft, addDpBtn);
+      dpBlock.appendChild(dpHeader);
+
+      function buildDpInlineForm(editState) {
+        var dpForm = el('form', 'ctx-dp-form');
+        dpForm.noValidate = true;
+        var dpInputs = el('div', 'ctx-dp-form-inputs');
+        var inDpLabel = el('input');
+        inDpLabel.id = 'ctx-dp-input-label';
+        inDpLabel.type = 'text';
+        inDpLabel.maxLength = 120;
+        inDpLabel.placeholder = 'Site, port, corridor, material, or regime';
+        inDpLabel.setAttribute('aria-label', 'Data point name');
+        inDpLabel.value = editState.label || '';
+        inDpLabel.addEventListener('input', function () { editState.label = inDpLabel.value; });
+
+        var inDpDetail = el('input');
+        inDpDetail.id = 'ctx-dp-input-detail';
+        inDpDetail.type = 'text';
+        inDpDetail.maxLength = 220;
+        inDpDetail.placeholder = 'Short note (optional)';
+        inDpDetail.setAttribute('aria-label', 'Data point short note');
+        inDpDetail.value = editState.detail || '';
+        inDpDetail.addEventListener('input', function () { editState.detail = inDpDetail.value; });
+
+        add(dpInputs, inDpLabel, inDpDetail);
+        dpForm.appendChild(dpInputs);
+
+        if (settingsState.ctxDpError) {
+          var dpErr = el('p', 'reason-error', settingsState.ctxDpError);
+          dpErr.setAttribute('role', 'alert');
+          dpForm.appendChild(dpErr);
+        }
+
+        var dpBtns = el('div', 'btn-row ctx-dp-form-btns');
+        var saveDpBtn = el('button', 'btn-secondary', settingsState.ctxSaving ? 'Saving…' : (editState.index < 0 ? 'Add' : 'Save'));
+        saveDpBtn.id = 'btn-save-datapoint';
+        saveDpBtn.type = 'submit';
+        saveDpBtn.disabled = settingsState.ctxSaving;
+        var cancelDpBtn = C.linkButton('Cancel', function () {
+          settingsState.ctxDpEdit = null;
+          settingsState.ctxDpError = '';
+          renderSettings();
+        });
+        add(dpBtns, saveDpBtn, cancelDpBtn);
+        dpForm.appendChild(dpBtns);
+
+        dpForm.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var lbl = String(editState.label || '').trim();
+          var dtl = String(editState.detail || '').trim();
+          if (!lbl) {
+            settingsState.ctxDpError = 'Enter a name, site, or reference item.';
+            renderSettings();
+            return;
+          }
+          var nextDp = { label: lbl };
+          if (dtl) nextDp.detail = dtl;
+          var nextDps = dpList.slice();
+          if (editState.index < 0) {
+            nextDps.push(nextDp);
+          } else {
+            nextDps[editState.index] = nextDp;
+          }
+          var updatedCard = cleanContextCard(Object.assign({}, selectedCard, { dataPoints: nextDps }));
+          var nextCards = cards.map(function (c) { return c.id === selectedCard.id ? updatedCard : c; });
+          persistContextCards(nextCards, (editState.index < 0 ? 'Added "' : 'Updated "') + lbl + '" on "' + selectedCard.title + '".');
+        });
+        return dpForm;
+      }
+
+      if (dpList.length) {
+        var dpUl = el('ul', 'ctx-dp-list');
+        dpList.forEach(function (dp, dpIdx) {
+          var dpLi = el('li', 'ctx-dp-row');
+          dpLi.setAttribute('data-dp-index', String(dpIdx));
+          if (activeDpEdit && activeDpEdit.index === dpIdx) {
+            dpLi.appendChild(buildDpInlineForm(activeDpEdit));
+          } else {
+            var dpMain = el('div', 'ctx-dp-main');
+            add(dpMain, el('span', 'ctx-dp-label', dp.label));
+            if (dp.detail) {
+              dpMain.appendChild(el('span', 'ctx-dp-detail', dp.detail));
+            }
+            var dpActs = el('div', 'ctx-dp-actions');
+            var editDp = C.linkButton('Edit', function () {
+              settingsState.ctxDpError = '';
+              settingsState.ctxDpEdit = { cardId: selectedCard.id, index: dpIdx, label: dp.label || '', detail: dp.detail || '' };
+              renderSettings();
+              var inp = document.getElementById('ctx-dp-input-label');
+              if (inp) inp.focus();
+            });
+            editDp.classList.add('ctx-dp-act');
+            editDp.disabled = settingsState.ctxSaving;
+
+            var rmDp = C.linkButton('Remove', function () {
+              var nextDps = dpList.filter(function (_, idx) { return idx !== dpIdx; });
+              var updatedCard = cleanContextCard(Object.assign({}, selectedCard, { dataPoints: nextDps }));
+              var nextCards = cards.map(function (c) { return c.id === selectedCard.id ? updatedCard : c; });
+              persistContextCards(nextCards, 'Removed "' + dp.label + '" from "' + selectedCard.title + '".');
+            });
+            rmDp.classList.add('ctx-dp-act', 'ctx-dp-remove');
+            rmDp.disabled = settingsState.ctxSaving;
+
+            add(dpActs, editDp, rmDp);
+            add(dpLi, dpMain, dpActs);
+          }
+          dpUl.appendChild(dpLi);
+        });
+        dpBlock.appendChild(dpUl);
+      } else if (!activeDpEdit) {
+        dpBlock.appendChild(el('p', 'meta ctx-dp-empty', 'No specific sites, corridors, or items listed — add concrete reference points where helpful.'));
+      }
+
+      if (activeDpEdit && activeDpEdit.index < 0) {
+        dpBlock.appendChild(buildDpInlineForm(activeDpEdit));
+      }
+
+      var dActions = el('div', 'ctx-detail-actions');
+      var editBtn = el('button', 'btn-secondary', 'Edit card');
+      editBtn.id = 'btn-edit-context-card';
+      editBtn.type = 'button';
+      editBtn.disabled = settingsState.ctxSaving;
+      editBtn.addEventListener('click', function () {
+        settingsState.ctxEditingId = selectedCard.id;
+        settingsState.ctxDpEdit = null;
+        settingsState.ctxDpError = '';
+        settingsState.ctxError = '';
+        settingsState.ctxDraft = Object.assign({}, selectedCard, {
+          dataPoints: (selectedCard.dataPoints || []).map(function (dp) { return { label: dp.label || '', detail: dp.detail || '' }; })
+        });
+        renderSettings();
+      });
+
+      var removeBtn = C.linkButton('Remove', function () {
+        if (cards.length <= 1) {
+          settingsState.ctxError = 'At least one exposure card must remain in the pack.';
+          renderSettings();
+          return;
+        }
+        var remaining = cards.filter(function (c) { return c.id !== selectedCard.id; });
+        if (settingsState.ctxSelectedId === selectedCard.id) settingsState.ctxSelectedId = '';
+        persistContextCards(remaining, 'Removed "' + selectedCard.title + '".');
+      });
+      removeBtn.id = 'btn-remove-context-card';
+      removeBtn.classList.add('ctx-remove-link');
+
+      add(dActions, editBtn, removeBtn);
+      add(detailPane, metaBar, dTitle, stmtBlock, dpBlock, dActions);
+    }
+
+    add(split, groupsCol, detailPane);
+    sec.appendChild(split);
+    return sec;
+  }
+  var lastRenderedSettingsTab = '';
+  function syncContextCountBadge() {
+    var badge = document.getElementById('settings-context-count');
+    if (!badge) return;
+    var cards = settingsState.contextPack && settingsState.contextPack.pack && settingsState.contextPack.pack.cards;
+    if (!cards) {
+      badge.hidden = true;
+      badge.textContent = '';
+      return;
+    }
+    var enabledCount = cards.filter(function (c) { return c.enabled; }).length;
+    badge.textContent = String(enabledCount);
+    badge.hidden = false;
+  }
   function renderSettings() {
     var host = document.getElementById('integration-settings');
+    syncContextCountBadge();
+    var tabbed = Boolean(document.getElementById('settings-tabs'));
+    var subtab = tabbed ? (state.settingsTab || 'models') : 'all';
+    lastRenderedSettingsTab = subtab;
+    if (C.syncSettingsTabs && tabbed) C.syncSettingsTabs();
     var frag = document.createDocumentFragment();
-    var status = el('p', 'meta', settingsState.loading && !settingsState.data ? 'Loading settings…' : settingsState.error || settingsState.note);
+    if (subtab === 'models') {
+      C.replace(host, frag);
+      return;
+    }
+    var noteText = (subtab === 'all' || subtab === 'connections') ? settingsState.note : '';
+    var statusText = settingsState.loading && !settingsState.data ? 'Loading settings…' : settingsState.error || noteText;
+    var status = el('p', 'meta', statusText);
     status.setAttribute('role', 'status');
     if (settingsState.error) {
       status.classList.add('fail');
       add(status, ' ', C.linkButton('Try again', loadSettings));
     }
     frag.appendChild(status);
+    if (subtab === 'all' || subtab === 'context') {
+      var ctxSec = vestasContextSection();
+      if (ctxSec) frag.appendChild(ctxSec);
+    }
     var data = settingsState.data;
     if (data) {
-      var keys = el('section', 'settings-section');
-      keys.setAttribute('aria-labelledby', 'h-set-keys');
-      var head = C.sectionHead('API keys', 'h2', el('span', 'meta', 'Used by approved data collection.'));
-      head.firstChild.id = 'h-set-keys';
-      add(keys, head);
-      data.keys.forEach(function (key) { keys.appendChild(keyRow(key)); });
-      add(frag, keys);
-      integrationsSection(data.config || []).forEach(function (section) { frag.appendChild(section); });
-      add(frag, analystSection(), foldersSection(data.runsFolder));
+      if (subtab === 'all' || subtab === 'connections') {
+        var keys = el('section', 'settings-section');
+        keys.setAttribute('aria-labelledby', 'h-set-keys');
+        var head = C.sectionHead('API keys', 'h2', el('span', 'meta', 'Used by approved data collection.'));
+        head.firstChild.id = 'h-set-keys';
+        add(keys, head);
+        data.keys.forEach(function (key) { keys.appendChild(keyRow(key)); });
+        add(frag, keys);
+        integrationsSection(data.config || []).forEach(function (section) { frag.appendChild(section); });
+      }
+      if (subtab === 'all' || subtab === 'workspace') {
+        add(frag, analystSection(), foldersSection(data.runsFolder));
+      }
     }
     C.replace(host, frag);
   }
   var settingsShown = false;
-  C.panes.settings = function () {
+  C.panes.settings = function (forceSubtab) {
     var visible = state.route === 'settings';
-    if (!visible) { settingsShown = false; return; }
-    if (settingsShown) return;
-    settingsShown = true;
-    settingsState.note = '';
-    loadSettings();
+    if (!visible) { settingsShown = false; lastRenderedSettingsTab = ''; return; }
+    if (!settingsShown) {
+      settingsShown = true;
+      settingsState.note = '';
+      loadSettings();
+      return;
+    }
+    var curTab = document.getElementById('settings-tabs') ? (state.settingsTab || 'models') : 'all';
+    if (forceSubtab || curTab !== lastRenderedSettingsTab) {
+      renderSettings();
+    }
   };
 })();
