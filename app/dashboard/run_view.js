@@ -23,6 +23,7 @@
     leadFilter: 'pending',
     recent: [],
     dirty: {},
+    newAnalysis: { generating: false, draftReady: false, approving: false, model: '' },
     copilotModel: null,
     stageModels: {},
     modelCatalog: [],
@@ -341,7 +342,7 @@
   /* ---------- Navigation ---------- */
   var ROUTES = {
     'home': { pane: 'now' },
-    'new': { pane: 'brief', title: 'New analysis', sub: 'Gate 1 — Approve a research plan once; collection, quote verification and memo drafting run automatically.' },
+    'new': { pane: 'brief', title: 'New analysis', sub: 'Approve a research plan once; collection, quote verification and memo drafting run automatically.' },
     'intent': { pane: 'brief', title: 'Approved research plan', run: true },
     'analysis/evidence': { pane: 'memo', title: 'Memo', run: true },
     'analysis/findings': { pane: 'memo', title: 'Memo', run: true },
@@ -426,6 +427,7 @@
       else loadSavedModel().then(function () { if (state.settingsLoaded) loadModels(); });
     }
     if (route === 'settings' && panes.settings) panes.settings();
+    renderProcessBar();
     render(true);
     var target = state.pendingScroll;
     state.pendingScroll = null;
@@ -462,58 +464,215 @@
     refresh();
   }
 
-  /* ---------- Run window header and 2-gate activity strip ---------- */
-  function renderStrip(j) {
-    var strip = el('div', 'activity-strip');
-    strip.setAttribute('role', 'group');
-    strip.setAttribute('aria-label', 'Analysis progress');
+  /* ---------- Top-level 7-step process bar and run header ---------- */
+  var PROCESS_STEPS = [
+    { id: 'draft-plan', label: 'Draft plan', actor: 'AI', stageId: 'research-question' },
+    { id: 'approve-plan', label: 'Approve plan', actor: 'You', stageId: '' },
+    { id: 'collect-screen', label: 'Collect & screen', actor: 'AI + Auto', stageId: 'relevance' },
+    { id: 'extract-verify', label: 'Extract & verify', actor: 'AI + Auto', stageId: 'extract' },
+    { id: 'synthesise', label: 'Synthesise & challenge', actor: 'AI', stageId: 'challenge' },
+    { id: 'write-memo', label: 'Write memo', actor: 'AI', stageId: 'memo-writer' },
+    { id: 'review-publish', label: 'Review & publish', actor: 'You', stageId: '' }
+  ];
+  var PIPELINE_STEP_INDEX = {
+    starting: 2, discovery: 2, collection: 2, collect: 2, relevance: 2,
+    extract: 3, evidence: 3, assurance: 3, assure: 3,
+    synthesis: 4, synthesize: 4, build: 4, challenge: 4, adjudication: 4, adjudicate: 4,
+    memo: 5, draft: 5, 'key-judgements': 5, 'memo-writer': 5,
+    complete: 6, completed: 6
+  };
+  function stageModelLabel(stageId) {
+    if (stageId && state.stageModels && state.stageModels[stageId] && state.stageModels[stageId].model) {
+      return state.stageModels[stageId].model;
+    }
+    return state.copilotModel || '';
+  }
+  function computeProcessSteps() {
+    var route = state.route || currentRoute();
+    var visible = route === 'new' || route === 'intent' || state.tab === 'memo';
+    if (!visible) return { visible: false, slim: false, steps: [], live: null };
+
+    if (route === 'new') {
+      var na = state.newAnalysis || {};
+      var planModel = na.model || stageModelLabel('research-question');
+      var newSteps = PROCESS_STEPS.map(function (def, idx) {
+        var st = 'upcoming';
+        var actorText = def.actor;
+        if (na.approving) {
+          if (idx === 0) { st = 'done'; actorText = 'Drafted'; }
+          else if (idx === 1) { st = 'working'; actorText = 'Locking plan'; }
+        } else if (na.generating) {
+          if (idx === 0) { st = 'working'; actorText = 'AI working'; }
+        } else if (na.draftReady) {
+          if (idx === 0) { st = 'done'; actorText = 'Drafted'; }
+          else if (idx === 1) { st = 'human'; actorText = 'Your review'; }
+        } else if (idx === 0) {
+          st = 'current';
+          actorText = 'AI ready';
+        }
+        return { id: def.id, num: idx + 1, label: def.label, state: st, actorText: actorText };
+      });
+      var newLive = null;
+      if (na.generating) {
+        newLive = {
+          kind: 'working',
+          tag: 'Copilot working' + (planModel ? ' · ' + planModel : ''),
+          detail: 'Turning your thesis into focused research questions and Seerist searches…',
+          meta: ''
+        };
+      } else if (na.approving) {
+        newLive = {
+          kind: 'working',
+          tag: 'Starting pipeline',
+          detail: 'Locking approved research plan and launching automated source collection…',
+          meta: ''
+        };
+      }
+      return { visible: true, slim: !newLive, steps: newSteps, live: newLive };
+    }
+
+    var j = journey();
     var v = state.view || {};
     var pipe = v.pipeline || null;
     var pStat = pipe ? (pipe.status || (pipe.state === 'memo-review' ? 'ready-for-review' : pipe.state) || '') : '';
+    var rawStage = pipe ? String(pipe.currentStage || pipe.stage || pipe.phase || '').trim() : '';
     var pMsg = pipe ? (pipe.message || pipe.stageDetail || pipe.detail || '') : '';
     var mr = v.memoReview || null;
     var memo = j && j.memo;
     var intentDone = Boolean(j && j.brief && j.brief.scope && j.brief.question && j.brief.requirements && j.brief.requirements.length);
+    var hasDraftBrief = Boolean(j && j.brief && (j.brief.question || (j.brief.requirements && j.brief.requirements.length)));
     var published = Boolean((mr && mr.publishedArtifactRef) || (memo && memo.gate && memo.gate.status === 'published'));
     var running = Boolean(pipe && (pipe.workerActive || pStat === 'running'));
     var failed = Boolean(pipe && (pStat === 'failed' || pStat === 'interrupted'));
 
-    var now = el('span', 'now');
-    if (published) {
-      add(now, el('span', 'mark done', 'Published'), 'Gate 2 complete — published memo package on disk.');
-    } else if (running) {
-      add(now, el('span', 'ai-mark', 'Running pipeline'), pMsg || 'Gathering sources, checking quotes, and drafting memo.');
-    } else if (memo) {
-      add(now, el('span', 'mark covered', 'Ready for review'), 'Gate 2 — check inline source quotes and publish.');
-    } else if (failed) {
-      add(now, el('span', 'mark failed', 'Pipeline paused'), (pipe && pipe.error) || pMsg || 'Resume the automated pipeline from Memo.');
-    } else if (intentDone) {
-      add(now, el('span', 'mark attention', 'Plan approved'), 'Ready to run the automated memo pipeline.');
-    } else {
-      add(now, el('span', 'mark attention', 'Gate 1 pending'), 'Start or approve a research plan first.');
+    if (!intentDone) {
+      var preSteps = PROCESS_STEPS.map(function (def, idx) {
+        var st = 'upcoming';
+        var actorText = def.actor;
+        if (hasDraftBrief) {
+          if (idx === 0) { st = 'done'; actorText = 'Drafted'; }
+          else if (idx === 1) { st = 'human'; actorText = 'Your review'; }
+        } else if (idx === 0) {
+          st = 'current';
+          actorText = 'AI ready';
+        }
+        return { id: def.id, num: idx + 1, label: def.label, state: st, actorText: actorText };
+      });
+      return { visible: true, slim: true, steps: preSteps, live: null };
     }
 
-    var steps = [
-      { label: 'Gate 1: Plan', cls: intentDone ? 'mark done' : 'mark attention', cur: !intentDone },
-      { label: 'Automated pipeline', cls: memo ? 'mark done' : running ? 'mark running' : failed ? 'mark failed' : null, cur: intentDone && !memo },
-      { label: 'Gate 2: Publish', cls: published ? 'mark done' : memo ? 'mark covered' : null, cur: Boolean(memo && !published) }
-    ];
-    var list = el('ol', 'stages');
-    steps.forEach(function (step) {
-      var li = el('li');
-      if (step.cur) li.setAttribute('aria-current', 'step');
-      add(li, el('span', step.cls, step.label));
-      list.appendChild(li);
+    if (memo) {
+      var memoSteps = PROCESS_STEPS.map(function (def, idx) {
+        if (idx < 6) return { id: def.id, num: idx + 1, label: def.label, state: 'done', actorText: 'Done' };
+        if (published) {
+          return { id: def.id, num: 7, label: 'Published', state: 'published', actorText: 'Complete' };
+        }
+        return { id: def.id, num: 7, label: def.label, state: 'human', actorText: 'Your review' };
+      });
+      return { visible: true, slim: true, steps: memoSteps, live: null };
+    }
+
+    var activeIdx = rawStage in PIPELINE_STEP_INDEX ? PIPELINE_STEP_INDEX[rawStage] : -1;
+    if (activeIdx < 2) {
+      if (j && j.rounds && j.rounds.length) activeIdx = 4;
+      else if (j && j.sources && j.sources.some(function (s) { return s.review || s.extraction; })) activeIdx = 3;
+      else activeIdx = 2;
+    }
+    if (activeIdx > 5 && !memo) activeIdx = 5;
+
+    var isAutoSubstage = rawStage === 'discovery' || rawStage === 'collection' || rawStage === 'collect' || rawStage === 'assurance' || rawStage === 'assure' || rawStage === 'starting';
+    var activeStageModelId = rawStage === 'relevance' ? 'relevance'
+      : rawStage === 'extract' || rawStage === 'evidence' ? 'extract'
+      : rawStage === 'build' || rawStage === 'synthesis' || rawStage === 'synthesize' ? 'build'
+      : rawStage === 'challenge' || rawStage === 'adjudication' || rawStage === 'adjudicate' ? 'challenge'
+      : rawStage === 'memo' || rawStage === 'draft' || rawStage === 'memo-writer' ? 'memo-writer'
+      : PROCESS_STEPS[activeIdx].stageId;
+    var activeModel = !isAutoSubstage ? stageModelLabel(activeStageModelId) : '';
+
+    var runSteps = PROCESS_STEPS.map(function (def, idx) {
+      if (idx < activeIdx) return { id: def.id, num: idx + 1, label: def.label, state: 'done', actorText: 'Done' };
+      if (idx > activeIdx) return { id: def.id, num: idx + 1, label: def.label, state: 'upcoming', actorText: def.actor };
+      if (failed) return { id: def.id, num: idx + 1, label: def.label, state: 'failed', actorText: pStat === 'interrupted' ? 'Interrupted' : 'Paused' };
+      if (running) return { id: def.id, num: idx + 1, label: def.label, state: 'working', actorText: isAutoSubstage ? 'Auto running' : 'AI working' };
+      return { id: def.id, num: idx + 1, label: def.label, state: 'human', actorText: 'Ready to run' };
     });
-    add(strip, now, list);
 
-    var route = state.route || currentRoute();
-    if (route === 'intent') {
-      add(strip, add(el('span', 'yours'), linkButton('Open Memo', function () { navigate('review'); })));
-    } else if (intentDone) {
-      add(strip, add(el('span', 'yours'), linkButton('Approved plan', function () { navigate('intent'); })));
+    var counts = (pipe && pipe.counts) || v.counts || {};
+    var countBits = [];
+    var leads = counts.leads !== undefined ? counts.leads : counts.discoveredCandidates;
+    var captured = counts.capturedSources !== undefined ? counts.capturedSources
+      : (counts.seeristAnalysisFound !== undefined || counts.externalArticlesCaptured !== undefined)
+        ? ((counts.seeristAnalysisFound || 0) + (counts.externalArticlesCaptured || 0)) : undefined;
+    var assured = counts.assuredSources !== undefined ? counts.assuredSources : counts.sourcesAssured;
+    var claims = counts.claims !== undefined ? counts.claims : counts.claimsBuilt;
+    if (leads) countBits.push(leads + ' leads');
+    if (captured) countBits.push(captured + ' captured');
+    if (assured) countBits.push(assured + ' assured');
+    if (claims) countBits.push(claims + ' claims');
+
+    var runLive = null;
+    if (running) {
+      runLive = {
+        kind: 'working',
+        tag: (isAutoSubstage ? 'Automatic collection' : 'Copilot working') + (activeModel ? ' · ' + activeModel : ''),
+        detail: pMsg || ('Running ' + PROCESS_STEPS[activeIdx].label.toLowerCase() + '…'),
+        meta: countBits.join(' · ')
+      };
+    } else if (failed) {
+      runLive = {
+        kind: 'failed',
+        tag: pStat === 'interrupted' ? 'Pipeline interrupted' : 'Pipeline paused',
+        detail: (pipe && pipe.error) || pMsg || 'Resume the automated pipeline from Memo.',
+        meta: countBits.join(' · ')
+      };
     }
-    return strip;
+    return { visible: true, slim: !runLive, steps: runSteps, live: runLive };
+  }
+  function renderProcessBar() {
+    var bar = document.getElementById('process-bar');
+    if (!bar) return;
+    var model = computeProcessSteps();
+    if (!model.visible) {
+      bar.hidden = true;
+      clear(bar);
+      return;
+    }
+    bar.hidden = false;
+    bar.classList.toggle('is-slim', Boolean(model.slim));
+    var inner = el('div', 'process-bar-inner');
+    var track = el('ol', 'process-track');
+    model.steps.forEach(function (step, idx) {
+      var cls = 'process-step is-' + (step.state === 'published' ? 'done is-published'
+        : step.state === 'working' ? 'active is-working'
+        : step.state === 'human' ? 'active is-human'
+        : step.state);
+      var li = el('li', cls);
+      li.setAttribute('data-step', step.id);
+      if (step.state === 'working' || step.state === 'human' || step.state === 'current' || step.state === 'failed') {
+        li.setAttribute('aria-current', 'step');
+      }
+      var marker = step.state === 'done' || step.state === 'published' ? '✓'
+        : step.state === 'failed' ? '!' : String(step.num);
+      var nodeRow = el('div', 'process-node-row');
+      nodeRow.appendChild(el('span', 'process-node', marker));
+      if (idx < model.steps.length - 1) nodeRow.appendChild(el('span', 'process-line'));
+      add(li, nodeRow, el('span', 'process-label', step.label), el('span', 'process-actor', step.actorText));
+      track.appendChild(li);
+    });
+    inner.appendChild(track);
+    if (model.live) {
+      var live = el('div', 'process-live is-' + model.live.kind);
+      live.setAttribute('role', 'status');
+      live.setAttribute('aria-live', 'polite');
+      var main = el('div', 'process-live-main');
+      add(main, el('span', 'process-live-dot'), el('strong', 'process-live-tag', model.live.tag), el('span', 'process-live-detail', model.live.detail));
+      live.appendChild(main);
+      if (model.live.meta) live.appendChild(el('span', 'process-live-meta figures', model.live.meta));
+      inner.appendChild(live);
+    }
+    var frag = document.createDocumentFragment();
+    frag.appendChild(inner);
+    replace(bar, frag);
   }
   function renderHead() {
     var j = journey();
@@ -528,10 +687,18 @@
     if (def.sub) add(title, el('div', 'meta', def.sub));
     var scope = j && j.brief.scope;
     var q = j && j.brief.question;
+    var intentDone = Boolean(j && j.brief && j.brief.scope && j.brief.question && j.brief.requirements && j.brief.requirements.length);
     if (def.run) {
+      var metaRow = el('div', 'meta run-meta-row');
       var bits = ['Analysis ' + state.runId];
       if (scope) bits.push((scope.geographies || []).join(', '), (scope.from || '').slice(0, 10) + ' → ' + (scope.to || '').slice(0, 10), scope.audience);
-      add(title, el('div', 'meta', bits.filter(Boolean).join(' · ')));
+      add(metaRow, bits.filter(Boolean).join(' · '));
+      if (route === 'intent') {
+        add(metaRow, ' · ', linkButton('Open Memo', function () { navigate('review'); }));
+      } else if (intentDone && state.tab === 'memo') {
+        add(metaRow, ' · ', linkButton('Approved plan', function () { navigate('intent'); }));
+      }
+      title.appendChild(metaRow);
     }
     if (state.tab === 'memo' && j && j.memo) {
       var keys = el('div', 'keys');
@@ -542,7 +709,7 @@
     }
     head.appendChild(title);
     if (def.run && j) {
-      add(head, el('p', 'question-line', q ? q.question : 'No approved question yet'), renderStrip(j));
+      add(head, el('p', 'question-line', q ? q.question : 'No approved question yet'));
     }
     replace(document.getElementById('run-head'), head);
   }
@@ -584,7 +751,7 @@
     var titleBox = el('div');
     add(titleBox,
       el('h2', null, 'Analyses'),
-      el('p', 'meta', 'Approve a research plan once (Gate 1), let the pipeline gather and verify sources automatically, and publish the finished memo (Gate 2).'));
+      el('p', 'meta', 'Approve a research plan once, let the pipeline gather and verify sources automatically, and publish the finished memo.'));
     var newBtn = el('button', 'btn-primary', 'New analysis');
     newBtn.type = 'button';
     newBtn.addEventListener('click', function () { navigate('new'); });
@@ -811,11 +978,13 @@
     return Boolean(active && active.closest && active.closest('main') && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && active.type !== 'checkbox');
   }
   function render(force) {
+    renderProcessBar();
     if (!state.view) return;
     if (!force && isTyping()) { state.pendingRender = true; return; }
     state.pendingRender = false;
     syncRunSelect();
     renderHead();
+    renderProcessBar();
     renderCounts();
     renderNow();
     Object.keys(panes).forEach(function (name) { panes[name](); });
@@ -858,6 +1027,7 @@
     dropDrafts: dropDrafts, field: field, selectInput: selectInput, textInput: textInput, openSheet: openSheet, viewArtifact: viewArtifact,
     postAction: postAction, go: go, navigate: navigate, selectTab: selectTab, switchRun: switchRun, render: render, refresh: refresh, panes: panes,
     setSettingsTab: setSettingsTab, syncSettingsTabs: syncSettingsTabs,
+    PROCESS_STEPS: PROCESS_STEPS, computeProcessSteps: computeProcessSteps, renderProcessBar: renderProcessBar,
     STEP_MARK: STEP_MARK
   };
 

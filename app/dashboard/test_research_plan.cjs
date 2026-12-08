@@ -71,11 +71,13 @@ async function main() {
   C.initBrief();
   C.startNew();
   assert.equal($('in-org-relevance').checked, true, 'Include Vestas implications defaults ON');
+  assert.deepEqual(JSON.parse(JSON.stringify(state.newAnalysis)), { generating: false, draftReady: false, approving: false, model: '' });
   assert.equal($('in-question').value, '');
   assert.equal($('in-irs').value, '');
   assert.equal($('in-disc-queries').value, '');
   change('in-question', 'Supplier disruption is more serious than direct attacks.');
   $('btn-draft-question').listeners.click();
+  assert.equal(state.newAnalysis.generating, true, 'Step 1 (Draft plan) lights up immediately while generating');
   assert.equal(actions[0].action, 'generate-research-plan');
   assert.equal(actions[0].scopeConfirmed, undefined);
   assert.equal(actions[0].runDiscovery, false);
@@ -85,7 +87,11 @@ async function main() {
   assert.equal(actions.length, 1, 'Duplicate generation must not spend twice');
   reply();
   await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(state.newAnalysis)), { generating: false, draftReady: true, approving: false, model: 'test-model' });
   assert.equal($('generated-plan').hidden, false);
+  assert.equal($('approval-review').hidden, false, 'Approval section opens immediately with generated plan');
+  assert.equal($('approval-analyst-row').hidden, false, 'Inline analyst input appears when topbar analyst ID is empty');
+  assert.equal($('btn-draft-question').textContent, 'Regenerate plan');
   assert.equal($('generated-plan-questions').children.length, 3);
   const reason = $('generated-plan-questions').children[0].children[0].children[2];
   assert.equal(reason.tagName, 'details');
@@ -96,9 +102,21 @@ async function main() {
   assert.equal($('approve-confirm').checked, false);
   assert.equal($('btn-approve-collect').disabled, true, 'Generation without analyst cannot approve');
 
+  $('in-approval-analyst').value = 'fdi';
+  $('in-approval-analyst').listeners.input();
+  assert.equal($('analyst-id').value, 'fdi', 'Inline analyst ID syncs to topbar analyst input');
+  analyst = 'fdi';
+  $('approve-confirm').checked = true;
+  $('approve-confirm').listeners.change();
+  assert.equal($('btn-approve-collect').disabled, false, 'Confirming with analyst ID enables Approve plan & generate memo');
+  assert.equal($('btn-approve-only').disabled, false);
+
   const firstSearch = $('generated-plan-questions').children[0].children[1].children[1];
   firstSearch.value = 'supplier outage';
   firstSearch.listeners.input();
+  assert.equal($('approval-review').hidden, false, 'Editing a search keeps the approval section visible');
+  assert.equal($('approve-confirm').checked, false, 'Editing plan resets confirmation checkbox');
+  assert.equal($('btn-approve-collect').disabled, true);
   assert.equal($('in-disc-queries').value.split('\n')[0], 'supplier outage');
   analyst = 'reviewer';
   firstSearch.value = '';
@@ -108,9 +126,12 @@ async function main() {
   firstSearch.value = 'supplier outage';
   firstSearch.listeners.input();
   analyst = '';
+  $('analyst-id').value = '';
   change('in-question', 'A different thesis');
+  assert.equal(state.newAnalysis.draftReady, false, 'Editing thesis resets draftReady back to Step 1');
   assert.equal($('generated-plan').hidden, true);
   assert.equal($('approval-review').hidden, true);
+  assert.equal($('btn-draft-question').textContent, 'Generate research plan');
   assert.match($('draft-question-status').textContent, /Generate a new plan/);
 
   $('btn-draft-question').listeners.click();

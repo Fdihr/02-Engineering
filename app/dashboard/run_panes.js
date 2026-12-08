@@ -8,7 +8,7 @@
   var humanise = C.humanise;
   var capital = C.capital;
   var when = C.when;
-  var plural = C.plural;
+  var plural = C.plural || function (n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); };
 
   function step(title, children) {
     var panel = el('div', 'step-panel');
@@ -53,6 +53,26 @@
   var planQuestions = [];
   var planSignature = '';
   var planGenerating = false;
+  var planApproving = false;
+  var lastPlanModel = '';
+  var showInlineAnalyst = false;
+  function syncDraftButtonStyle() {
+    var ready = Boolean(planQuestions.length && !$('generated-plan').hidden && !planGenerating);
+    var btn = $('btn-draft-question');
+    btn.textContent = planGenerating ? 'Generating plan...' : (ready ? 'Regenerate plan' : 'Generate research plan');
+    btn.classList.toggle('btn-primary', !ready);
+    btn.classList.toggle('btn-secondary', ready);
+  }
+  function syncNewProcessState() {
+    state.newAnalysis = {
+      generating: Boolean(planGenerating),
+      draftReady: Boolean(planQuestions.length && !$('generated-plan').hidden),
+      approving: Boolean(planApproving),
+      model: lastPlanModel
+    };
+    syncDraftButtonStyle();
+    if (C.renderProcessBar) C.renderProcessBar();
+  }
   function $(id) { return document.getElementById(id); }
   function isoDate(date) {
     var pad = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -113,11 +133,14 @@
     if (planSignature && scopeSignature() !== planSignature) {
       $('generated-plan').hidden = true;
       $('draft-question-status').textContent = 'Thesis or scope changed. Generate a new plan to match.';
-      $('btn-draft-question').textContent = 'Generate research plan';
+      hideApprovalReview();
     } else if (planSignature) {
       $('generated-plan').hidden = false;
+      openApprovalReview(false);
+    } else {
+      hideApprovalReview();
     }
-    invalidateReview();
+    syncNewProcessState();
   }
   function syncPlanFields() {
     $('in-irs').value = planQuestions.map(function (item) { return item.question; }).join('\n');
@@ -189,11 +212,23 @@
     };
   }
   function lines(text) { return String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }
-  function invalidateReview() {
+  function hideApprovalReview() {
     state.drafts['intent:confirm'] = '';
+    showInlineAnalyst = false;
     $('approval-review').hidden = true;
     $('approve-confirm').checked = false;
+    $('intent-problem').textContent = '';
+    $('intent-problem').hidden = true;
     syncApproveButtons();
+  }
+  function invalidateReview() {
+    state.drafts['intent:confirm'] = '';
+    $('approve-confirm').checked = false;
+    if (!$('approval-review').hidden && !$('generated-plan').hidden) {
+      updateApprovalReview(false);
+    } else {
+      syncApproveButtons();
+    }
   }
   function syncApproveButtons() {
     var enabled = $('approve-confirm').checked && !state.busy && !planGenerating && Boolean(C.analyst()) &&
@@ -201,19 +236,24 @@
     $('btn-approve-collect').disabled = !enabled;
     $('btn-approve-only').disabled = !enabled;
   }
-  function intentProblems() {
+  function structuralProblems() {
     var p = intentPayload(true);
     var irs = lines(p.requirements);
     var problems = [];
-    if (!C.analyst()) problems.push('Enter your analyst ID in the top bar.');
     if (planSignature && scopeSignature() !== planSignature) problems.push('The thesis or scope changed. Generate a new research plan.');
     problems = problems.concat(planEditProblems());
+    if (!p.researchThesis.trim() && state.route === 'new') problems.push('Write the research thesis.');
     if (!p.question.trim()) problems.push('Write the question.');
     if (!validateRunId()) problems.push('Fix the analysis ID.');
     if (!p.from || !p.to || p.from > p.to) problems.push('Set a valid time window.');
     if (!irs.length || irs.length > 24 || irs.some(function (l) { return l.length > 400; })) problems.push('Give 1–24 research questions of at most 400 characters.');
     if (!p.purpose.trim() || !p.threatTopic.trim() || !p.rationale.trim()) problems.push('Complete the purpose, threat topic and why it matters.');
     return problems;
+  }
+  function intentProblems() {
+    var problems = [];
+    if (!C.analyst()) problems.push('Enter your analyst ID in the top bar.');
+    return problems.concat(structuralProblems());
   }
   function planEditProblems() {
     if (!planQuestions.length) return [];
@@ -227,63 +267,84 @@
   function irList() { var text = $('in-irs').value; return text ? text.split(/\r?\n/) : []; }
   function setIrs(list) { $('in-irs').value = list.join('\n'); state.dirty['in-irs'] = true; invalidateReview(); }
 
-  function reviewIntent() {
+  function updateApprovalReview(requireAnalystMessage) {
     var p = intentPayload(true);
     var irs = lines(p.requirements);
-    var problems = [];
-    problems = problems.concat(planEditProblems());
-    if (planSignature && scopeSignature() !== planSignature) problems.push('The thesis or scope changed. Generate a new research plan.');
-    if (!C.analyst()) problems.push('Enter your analyst ID in the top bar.');
-    if (!p.researchThesis.trim()) problems.push('Write the research thesis.');
-    if (!p.question.trim()) problems.push('Write the question.');
-    if (!validateRunId()) problems.push('Fix the analysis ID.');
-    if (!p.from || !p.to || p.from > p.to) problems.push('Set a valid window.');
-    if (!irs.length || irs.length > 24 || irs.some(function (l) { return l.length > 400; })) problems.push('Give 1–24 requirements of at most 400 characters.');
-    if (!p.purpose.trim() || !p.threatTopic.trim() || !p.rationale.trim()) problems.push('Complete the scope wording.');
+    var queries = lines(p.queries);
+    var problems = structuralProblems();
+    if (requireAnalystMessage && !C.analyst()) problems.unshift('Enter your analyst ID below or in the top bar.');
     $('intent-problem').textContent = problems.join(' ');
-    if (problems.length) return;
-    var summary = document.createDocumentFragment();
-    add(summary, C.kv([
-      ['Analysis ID', p.runId], ['Approver', C.analyst()], ['Research thesis', p.researchThesis], ['Question', p.question], ['Why it matters', p.rationale],
-      ['Purpose', p.purpose], ['Threat topic', p.threatTopic], ['Audience', p.audience], ['Geographies', p.geographies],
-      ['Window', p.from + ' → ' + p.to], ['Deliverable', $('in-output').selectedOptions[0].textContent],
-      ['Vestas implications', p.includeOrganizationalRelevance ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)']
-    ]));
-    add(summary, el('div', 'form-label', 'Information requirements (' + irs.length + ')'));
-    var ol = el('ol', 'approval-list');
-    irs.forEach(function (ir) { ol.appendChild(el('li', null, ir)); });
-    summary.appendChild(ol);
-    add(summary, el('div', 'form-label', 'Automated memo pipeline if you choose “Approve plan & generate memo”'));
-    add(summary, C.kv([
-      ['Searches', lines(p.queries).join(' · ')],
-      ['Ranking terms', p.rankingTerms],
-      ['Minimum score', String(p.minimumScore)],
-      ['External article budget', p.maxExternalArticles + ' publisher articles (+ Seerist analyst reports)']
-    ]));
-    C.replace($('approval-summary'), summary);
-    $('approve-confirm-text').textContent = 'I, ' + C.analyst() + ', approve this scope, question and ' + plural(irs.length, 'requirement') + '.';
+    $('intent-problem').hidden = !problems.length;
+    if (!C.analyst()) showInlineAnalyst = true;
+    var analystRow = $('approval-analyst-row');
+    analystRow.hidden = !showInlineAnalyst;
+    var inlineInput = $('in-approval-analyst');
+    if (document.activeElement !== inlineInput) inlineInput.value = C.analyst();
+    var outEl = $('in-output');
+    var deliverable = (outEl.selectedOptions && outEl.selectedOptions[0] && outEl.selectedOptions[0].textContent) || outEl.value || 'Intelligence memo';
+    var summaryHost = $('approval-summary');
+    if (add && summaryHost && summaryHost.appendChild) {
+      if (C.clear) C.clear(summaryHost);
+      var facts = el('dl', 'facts');
+      [
+        ['Analysis ID', p.runId],
+        ['Approver', C.analyst() || 'Enter your analyst ID below'],
+        ['Scope', [p.geographies, p.from + ' → ' + p.to, deliverable + ' for ' + p.audience].filter(Boolean).join(' · ')],
+        ['Vestas implications', p.includeOrganizationalRelevance ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)'],
+        ['Research plan', plural(irs.length, 'research question') + ' · ' + plural(queries.length, 'Seerist search', 'Seerist searches')],
+        ['Source budget', p.maxExternalArticles + ' external publisher articles + Seerist analytical reports']
+      ].forEach(function (pair) {
+        add(facts, el('dt', null, pair[0]), el('dd', null, pair[1]));
+      });
+      summaryHost.appendChild(facts);
+    }
+    $('approve-confirm-text').textContent = (C.analyst() ? 'I, ' + C.analyst() + ', approve' : 'I approve') +
+      ' this scope, question and ' + plural(irs.length, 'research question') + '.';
+    syncApproveButtons();
+    return problems;
+  }
+  function openApprovalReview(scroll) {
     $('approval-review').hidden = false;
     $('approve-confirm').checked = false;
-    syncApproveButtons();
+    if (!C.analyst()) showInlineAnalyst = true;
+    updateApprovalReview(false);
+    if (scroll) $('approval-review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function reviewIntent() {
+    $('approval-review').hidden = false;
+    var problems = updateApprovalReview(true);
     $('approval-review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!problems.length) {
+      ($('approve-confirm').disabled ? $('in-approval-analyst') : $('approve-confirm')).focus();
+    } else if (!C.analyst()) {
+      $('in-approval-analyst').focus();
+    }
   }
   function approve(runDiscovery) {
     if (state.busy || planGenerating || intentProblems().length ||
         !(state.route === 'new' ? $('approve-confirm').checked : state.drafts['intent:confirm'])) return;
     var payload = intentPayload(runDiscovery);
+    planApproving = true;
+    syncNewProcessState();
     C.postAction(payload, runDiscovery ? 'Approving plan and starting automated pipeline' : 'Approving the research plan').then(function (data) {
       if (!data || !data.ok) return;
       state.newMode = false;
       state.dirty = {};
-      invalidateReview();
+      hideApprovalReview();
       $('in-question').value = '';
       $('in-generated-question').value = '';
       scopedRunId = '';
       planSignature = '';
       planQuestions = [];
+      lastPlanModel = '';
       $('generated-plan').hidden = true;
+      planApproving = false;
+      syncNewProcessState();
       C.switchRun(data.runId || payload.runId);
       C.navigate(runDiscovery ? 'review' : 'intent');
+    }).finally(function () {
+      planApproving = false;
+      syncNewProcessState();
     });
   }
   C.startNew = function () {
@@ -291,6 +352,8 @@
     if (!$('in-run-id').value.trim()) suggestRunId('analysis');
     validateRunId();
     syncDerivations();
+    if (!planSignature) hideApprovalReview();
+    syncNewProcessState();
     $('in-question').focus();
   };
   C.initBrief = function () {
@@ -308,8 +371,20 @@
       });
     }
     $('in-run-id').addEventListener('input', validateRunId);
-    $('brief-new').addEventListener('input', function (e) { if (e.target.id !== 'approve-confirm') invalidateReview(); });
-    $('brief-new').addEventListener('change', function (e) { if (e.target.id !== 'approve-confirm') invalidateReview(); });
+    $('brief-new').addEventListener('input', function (e) {
+      if (e.target.id !== 'approve-confirm' && e.target.id !== 'in-approval-analyst') invalidateReview();
+    });
+    $('brief-new').addEventListener('change', function (e) {
+      if (e.target.id !== 'approve-confirm' && e.target.id !== 'in-approval-analyst') invalidateReview();
+    });
+    $('in-approval-analyst').addEventListener('input', function () {
+      var val = $('in-approval-analyst').value;
+      var topAnalyst = $('analyst-id');
+      topAnalyst.value = val;
+      topAnalyst.classList.toggle('missing', !val.trim());
+      try { if (window.localStorage) window.localStorage.setItem('cti_reviewer_id', val.trim()); } catch (e) { /* storage unavailable */ }
+      updateApprovalReview(false);
+    });
     $('btn-review-intent').addEventListener('click', reviewIntent);
     $('btn-draft-question').classList.add('act');
     $('btn-draft-question').addEventListener('click', function () {
@@ -325,10 +400,10 @@
       var signature = scopeSignature();
       payload.action = 'generate-research-plan';
       planGenerating = true;
-      invalidateReview();
+      hideApprovalReview();
+      syncNewProcessState();
       $('generated-plan').setAttribute('aria-busy', 'true');
       $('draft-question-status').textContent = 'Turning your thesis into research questions and searches...';
-      $('btn-draft-question').textContent = 'Generating plan...';
       C.postAction(payload, 'Generating the research plan').then(function (data) {
         if (!data || !data.ok) {
           $('draft-question-status').textContent = data && data.error || 'Generation failed. Check Settings and retry. Nothing was approved or collected.';
@@ -344,22 +419,26 @@
         $('in-disc-terms').value = data.draft.rankingTerms.join(', ');
         planQuestions = data.draft.questions;
         planSignature = signature;
+        lastPlanModel = data.model || '';
         syncPlanFields();
         renderPlanQuestions();
-        invalidateReview();
         $('generated-plan-meta').textContent = planQuestions.length + ' questions · ' + lines($('in-disc-queries').value).length + ' searches · Drafted with ' + data.model;
         $('generated-plan').hidden = false;
-        $('draft-question-status').textContent = 'Plan ready. Review the questions and searches below.';
+        openApprovalReview(false);
+        $('draft-question-status').textContent = 'Plan ready. Review the questions below, then confirm and approve at the bottom.';
         $('generated-plan').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }).finally(function () {
         planGenerating = false;
         syncApproveButtons();
+        syncNewProcessState();
         $('generated-plan').setAttribute('aria-busy', 'false');
-        $('btn-draft-question').textContent = 'Generate research plan';
       });
     });
-    $('btn-edit-intent').addEventListener('click', function () { invalidateReview(); $('in-question').focus(); });
-    $('approve-confirm').addEventListener('change', syncApproveButtons);
+    $('btn-edit-intent').addEventListener('click', function () { hideApprovalReview(); $('in-question').focus(); });
+    $('approve-confirm').addEventListener('change', function () {
+      if ($('approve-confirm').checked && !C.analyst()) updateApprovalReview(true);
+      syncApproveButtons();
+    });
     $('btn-approve-collect').addEventListener('click', function () { approve(true); });
     $('btn-approve-only').addEventListener('click', function () { approve(false); });
     $('btn-cancel-new').addEventListener('click', function () { C.navigate('intent'); });
@@ -707,10 +786,10 @@
     main.appendChild(reqs);
 
     var aside = el('aside', 'trace-pane plate-pane');
-    aside.setAttribute('aria-label', 'Gate 1 decision');
+    aside.setAttribute('aria-label', 'Research plan approval');
     var plate = el('div', 'plate');
     var kicker = el('div', 'plate-kicker');
-    add(kicker, el('span', 'mark done', 'Approved'), el('span', null, '· Gate 1 research plan'));
+    add(kicker, el('span', 'mark done', 'Approved'), el('span', null, '· Research plan'));
     var open = el('a', 'btn-primary', j.memo ? 'Open Memo' : 'Open automated pipeline');
     open.href = '#/review';
     var actions = el('div', 'btn-row');
@@ -756,7 +835,11 @@
     $('brief-new').hidden = route !== 'new';
     $('brief-draft').hidden = !drafting;
     $('brief-run').hidden = route === 'new' || drafting;
-    if (route === 'new') { validateRunId(); return; }
+    if (route === 'new') {
+      validateRunId();
+      if (!$('approval-review').hidden) updateApprovalReview(false);
+      return;
+    }
     if (drafting) return renderDraft();
     renderApproved();
   };
@@ -863,31 +946,13 @@
   }
   C.evidence = { model: evidenceModel, filterExplorer: filterExplorer, coverageLabel: coverageLabel };
 
-  /* ================= Automated Pipeline & Gate 2 Memo Review ================= */
+  /* ================= Automated Pipeline & Memo Review ================= */
   var MD_CACHE = {};
-  var PIPELINE_STAGES = [
-    { key: 'collection', label: '1. Discover & fetch', detail: 'Seerist leads, publisher pages & analyst reports' },
-    { key: 'evidence', label: '2. Relevance & extraction', detail: 'Observations & verbatim quotes' },
-    { key: 'assurance', label: '3. Source assurance', detail: 'Verbatim quote checks & credibility ceiling' },
-    { key: 'synthesis', label: '4. Synthesis & challenge', detail: 'Claims, adversarial caveats & key judgements' },
-    { key: 'memo', label: '5. Memo & verification', detail: 'Executive draft & 11 deterministic checks' }
-  ];
-  var STAGE_ORDER = {
-    starting: 0, discovery: 0, collection: 0, collect: 0,
-    relevance: 1, extract: 1, evidence: 1,
-    assurance: 2, assure: 2,
-    synthesis: 3, synthesize: 3, adjudication: 3, adjudicate: 3,
-    memo: 4, draft: 4,
-    complete: 5, completed: 5
-  };
   function pipeStatus(pipe) {
     if (!pipe) return '';
     if (pipe.status) return pipe.status;
     if (pipe.state === 'memo-review') return 'ready-for-review';
     return pipe.state || '';
-  }
-  function pipeStage(pipe) {
-    return (pipe && (pipe.stage || pipe.currentStage || pipe.phase)) || '';
   }
   function pipeMessage(pipe) {
     return (pipe && (pipe.message || pipe.stageDetail || pipe.detail)) || '';
@@ -929,21 +994,6 @@
     return url ? el('span', 'meta mono', url) : null;
   }
 
-  function pipelineStageState(idx, pipe, j) {
-    var stKey = pipeStage(pipe);
-    var pStat = pipeStatus(pipe);
-    var activeIdx = stKey in STAGE_ORDER ? STAGE_ORDER[stKey] : -1;
-    var running = Boolean(pipe && (pipe.workerActive || pStat === 'running'));
-    var failed = Boolean(pipe && (pStat === 'failed' || pStat === 'interrupted'));
-    if (j.memo) return 'is-done';
-    if (activeIdx > idx) return 'is-done';
-    if (activeIdx === idx) return failed ? 'is-failed' : running ? 'is-active' : '';
-    if (idx === 0 && j.leads && j.leads.length && !running) return 'is-done';
-    if (idx === 1 && j.sources && j.sources.some(function (s) { return s.review; }) && !running) return 'is-done';
-    if (idx === 3 && j.rounds && j.rounds.length && !running) return 'is-done';
-    return '';
-  }
-
   function pipelineWindow(j) {
     var frag = document.createDocumentFragment();
     var v = state.view || {};
@@ -968,7 +1018,7 @@
       : 'Ready to run the automated memo pipeline';
     add(left, badge, el('h3', null, headingText),
       el('p', 'meta prose', !hasPlan
-        ? 'Start at Gate 1 (New analysis) to turn your thesis into approved research questions and Seerist searches.'
+        ? 'Start at New analysis to turn your thesis into approved research questions and Seerist searches.'
         : running ? (pMsg || 'Collecting sources, verifying verbatim quotes, and drafting the executive memo. This page refreshes automatically.')
         : failed ? ((pipe && pipe.error) || pMsg || 'Fix any missing API key or connection issue in Settings, then resume from the exact checkpoint on disk.')
         : 'Runs Seerist collection, article capture, relevance screening, verbatim quote assurance, synthesis, challenge adjudication, and memo writing end to end.'));
@@ -991,20 +1041,6 @@
     }
     add(head, left, actions);
     card.appendChild(head);
-
-    var stages = el('ol', 'pipeline-stages');
-    stages.setAttribute('aria-label', 'Automated pipeline stages');
-    PIPELINE_STAGES.forEach(function (st, idx) {
-      var cls = pipelineStageState(idx, pipe, j);
-      var li = el('li', cls);
-      var stMark = cls === 'is-done' ? el('span', 'mark done', 'Done')
-        : cls === 'is-active' ? el('span', 'ai-mark', 'Running')
-        : cls === 'is-failed' ? el('span', 'mark failed', 'Stopped')
-        : el('span', 'mark', 'Queued');
-      add(li, stMark, el('span', 'stage-name', st.label), el('span', 'stage-detail', st.detail));
-      stages.appendChild(li);
-    });
-    card.appendChild(stages);
 
     var leadCount = counts.leads !== undefined ? counts.leads
       : counts.discoveredCandidates !== undefined ? counts.discoveredCandidates
