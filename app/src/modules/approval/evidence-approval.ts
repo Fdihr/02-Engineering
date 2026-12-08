@@ -214,7 +214,8 @@ const isPositiveQuestionRelevance = (
     !nonEmptyString(invocation.provider) ||
     !nonEmptyString(invocation.model) ||
     (invocation.promptPolicyVersion !== "question-relevance-prompt-v1" &&
-      invocation.promptPolicyVersion !== "question-relevance-prompt-v2") ||
+      invocation.promptPolicyVersion !== "question-relevance-prompt-v2" &&
+      invocation.promptPolicyVersion !== "question-relevance-prompt-v3") ||
     !nonEmptyString(invocation.promptArtifactRef) ||
     !sha256(invocation.promptArtifactSha256) ||
     !nonEmptyString(invocation.responseArtifactRef) ||

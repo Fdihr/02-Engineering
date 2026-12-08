@@ -117,16 +117,26 @@ test("prepares one fixed-policy request from the complete source", () => {
   }
 });
 
-test("v2 separates direct narrow contribution from indirect context without changing verdict routing", () => {
+test("v3 separates direct contribution (including named CVE/software technical scope) from indirect context without changing verdict routing", () => {
   const cases = [
-    { name: "direct narrow evidence", text: "On 2 November 2026 Polish police reported an alleged arson plot targeting a drone factory in Poland.",
-      verdict: "relevant", destination: "evidence_candidate_proposal" },
+    { name: "direct narrow physical evidence", text: "On 2 November 2026 Polish police reported an alleged arson plot targeting a drone factory in Poland.",
+      question: "What security, hybrid, supply-chain and operational threats affect manufacturing in Poland, and how severe and likely are they?",
+      geographies: ["Poland"], verdict: "relevant", destination: "evidence_candidate_proposal" },
+    { name: "direct named CVE exploitation scope with global exposure", text: "On 24 October 2026 attackers chained PHP2Shell (CVE-2026-109618) on Check Point gateways to deploy an ESXi wiper worldwide.",
+      question: "What is the technical scope, exploitation activity, and operational risk of the PHP2Shell (CVE-2026-109618) incident?",
+      geographies: ["United States", "Czechia", "Japan", "South Korea"], verdict: "relevant", destination: "evidence_candidate_proposal" },
     { name: "indirect regional context", text: "In October 2026 attackers disrupted supermarket refrigeration elsewhere in Europe; no Polish manufacturing connection is reported.",
-      verdict: "partially-relevant", destination: "evidence_candidate_proposal" },
+      question: "What security, hybrid, supply-chain and operational threats affect manufacturing in Poland, and how severe and likely are they?",
+      geographies: ["Poland"], verdict: "partially-relevant", destination: "evidence_candidate_proposal" },
+    { name: "passing mention in separate vulnerability advisory", text: "Attackers exploited Java4Shell in November 2026, following last month's unrelated PHP2Shell disclosure.",
+      question: "What is the technical scope, exploitation activity, and operational risk of the PHP2Shell (CVE-2026-109618) incident?",
+      geographies: ["Europe"], verdict: "partially-relevant", destination: "evidence_candidate_proposal" },
     { name: "generic vendor news", text: "A vendor launched a global OT asset visibility product for manufacturers.",
-      verdict: "not-relevant", destination: "audited_exclusion" },
+      question: "What security, hybrid, supply-chain and operational threats affect manufacturing in Poland, and how severe and likely are they?",
+      geographies: ["Poland"], verdict: "not-relevant", destination: "audited_exclusion" },
     { name: "missing material relationship", text: "Authorities confirmed an incident. The affected facility, country and incident date are not available.",
-      verdict: "uncertain", destination: "human_exception_triage" }
+      question: "What security, hybrid, supply-chain and operational threats affect manufacturing in Poland, and how severe and likely are they?",
+      geographies: ["Poland"], verdict: "uncertain", destination: "human_exception_triage" }
   ];
   for (const fixture of cases) {
     const document = createSourceDocument({
@@ -137,8 +147,8 @@ test("v2 separates direct narrow contribution from indirect context without chan
     assert.ok(document.ok);
     const researchQuestion = {
       ...baseInput.researchQuestion,
-      question: "What security, hybrid, supply-chain and operational threats affect manufacturing in Poland, and how severe and likely are they?",
-      geographies: ["Poland"]
+      question: fixture.question,
+      geographies: fixture.geographies
     };
     const request = createQuestionRelevanceRequest({
       preparedAt: "2026-11-03T09:30:00Z", researchQuestion, sourceDocument: document.value,
@@ -146,11 +156,13 @@ test("v2 separates direct narrow contribution from indirect context without chan
       sourceLimitations: ["Synthetic calibration fixture; not a model-quality evaluation."]
     });
     assert.ok(request.ok);
-    assert.equal(request.value.promptPolicyVersion, "question-relevance-prompt-v2");
+    assert.equal(request.value.promptPolicyVersion, "question-relevance-prompt-v3");
     assert.match(request.value.policy.verdictDefinitions.relevant, /at least one part/);
+    assert.match(request.value.policy.verdictDefinitions.relevant, /explicitly named vulnerability\/CVE/);
     assert.match(request.value.policy.verdictDefinitions["partially-relevant"], /Narrow coverage alone does not qualify/);
     assert.ok(request.value.policy.constraints.some(rule => rule.includes("alleged arson plot")));
     assert.ok(request.value.policy.constraints.some(rule => rule.includes("supermarkets elsewhere")));
+    assert.ok(request.value.policy.constraints.some(rule => rule.includes("explicitly named vulnerability, CVE")));
     const first = document.value.segments[0]!;
     // Fixture proposals test deterministic acceptance/routing, not inferred semantic correctness.
     const assessment = validateQuestionRelevanceAssessment({
@@ -176,27 +188,38 @@ test("v2 separates direct narrow contribution from indirect context without chan
   }
 });
 
-test("legacy v1 requests reconstruct unchanged and cannot be relabelled as v2", () => {
+test("legacy v1 and v2 requests reconstruct unchanged and cannot be relabelled across versions", () => {
   const input = {
     preparedAt: "2026-08-31T09:30:00Z", researchQuestion: baseInput.researchQuestion,
     sourceDocument: source.value, sourceDocumentArtifactRef: documentArtifactRef,
     sourceDocumentArtifactSha256: documentArtifactSha256, sourceLimitations: ["Legacy fixture."]
   };
-  const legacy = createQuestionRelevanceRequest(input, "question-relevance-prompt-v1");
+  const legacyV1 = createQuestionRelevanceRequest(input, "question-relevance-prompt-v1");
+  const legacyV2 = createQuestionRelevanceRequest(input, "question-relevance-prompt-v2");
   const current = createQuestionRelevanceRequest(input);
-  assert.ok(legacy.ok && current.ok);
-  assert.match(legacy.value.policy.verdictDefinitions["partially-relevant"], /bounded part/);
-  assert.ok(validateQuestionRelevanceRequest(legacy.value).ok);
+  assert.ok(legacyV1.ok && legacyV2.ok && current.ok);
+  assert.equal(current.value.promptPolicyVersion, "question-relevance-prompt-v3");
+  assert.match(legacyV1.value.policy.verdictDefinitions["partially-relevant"], /bounded part/);
+  assert.equal(
+    legacyV2.value.policy.verdictDefinitions.relevant,
+    "The source directly provides material information answering at least one part of the approved question, with an explicit subject, geography and time connection. It need not answer every part."
+  );
+  assert.ok(validateQuestionRelevanceRequest(legacyV1.value).ok);
+  assert.ok(validateQuestionRelevanceRequest(legacyV2.value).ok);
   assert.ok(validateQuestionRelevanceRequest(current.value).ok);
-  assert.notEqual(legacy.value.id, current.value.id);
+  assert.notEqual(legacyV1.value.id, legacyV2.value.id);
+  assert.notEqual(legacyV2.value.id, current.value.id);
   assert.equal(validateQuestionRelevanceRequest({
-    ...legacy.value, promptPolicyVersion: "question-relevance-prompt-v2"
+    ...legacyV1.value, promptPolicyVersion: "question-relevance-prompt-v2"
   }).ok, false);
   assert.equal(validateQuestionRelevanceRequest({
-    ...current.value, policy: legacy.value.policy
+    ...legacyV2.value, promptPolicyVersion: "question-relevance-prompt-v3"
   }).ok, false);
   assert.equal(validateQuestionRelevanceRequest({
-    ...current.value, promptPolicyVersion: "question-relevance-prompt-v99"
+    ...current.value, policy: legacyV2.value.policy
+  }).ok, false);
+  assert.equal(validateQuestionRelevanceRequest({
+    ...current.value, promptPolicyVersion: "question-relevance-prompt-v99" as "question-relevance-prompt-v3"
   }).ok, false);
 });
 
