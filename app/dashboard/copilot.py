@@ -13,7 +13,7 @@ SETTINGS_NAME = ".copilot-settings.json"
 COPILOT_PROVIDER = "github-copilot-sdk"
 WORKFLOW_STEPS = [
     {"kind": "ai", "id": "research-question", "label": "Draft research plan", "description": "Turns your thesis and scope into research questions, rationale, and Seerist search terms."},
-    {"kind": "human", "label": "Gate 1: Approve research plan", "description": "Your first human checkpoint: approve the scope, research questions, and external source budget."},
+    {"kind": "human", "label": "Approve research plan", "description": "Your first human checkpoint: approve the scope, research questions, and external source budget."},
     {"kind": "system", "label": "Collect & capture sources", "description": "Runs Seerist discovery, retains full-text Seerist analyses, and captures external articles up to your budget."},
     {"kind": "ai", "id": "relevance", "label": "Assess question relevance", "description": "Screens each captured source against the approved research questions with verbatim quotes."},
     {"kind": "ai", "id": "extract", "label": "Extract & assure observations", "description": "Extracts dated, attributed observations and verifies byte-anchored source quotes deterministically."},
@@ -22,7 +22,7 @@ WORKFLOW_STEPS = [
     {"kind": "ai", "id": "key-judgements", "label": "Select key judgements", "description": "Selects at most one bounded key judgement per research question or records an explicit evidence gap."},
     {"kind": "ai", "id": "memo-writer", "label": "Draft intelligence memo", "description": "Writes the memo from verified claims, preserving verbatim source links and open caveats."},
     {"kind": "system", "label": "Verify citations & policy", "description": "Deterministic claim-lineage, confidence-ceiling, and section verification before review."},
-    {"kind": "human", "label": "Gate 2: Review & publish memo", "description": "Your second human checkpoint: inspect verbatim source quotes inline and publish in one click."},
+    {"kind": "human", "label": "Review & publish memo", "description": "Your second human checkpoint: inspect verbatim source quotes inline and publish in one click."},
 ]
 STAGE_IDS = {step["id"] for step in WORKFLOW_STEPS if step["kind"] == "ai"}
 

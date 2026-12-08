@@ -206,7 +206,7 @@ function reviewReady() {
   };
 }
 
-test('automated pipeline workspace shows 5-stage progress and triggers run-pipeline before memo exists', () => {
+test('automated pipeline workspace triggers run-pipeline before memo exists without duplicating the top-level process bar', () => {
   const journey = {
     brief: {
       scope: { status: 'approved', audience: 'Executive leadership' },
@@ -221,7 +221,7 @@ test('automated pipeline workspace shows 5-stage progress and triggers run-pipel
   };
   const h = harness(journey, 'memo', { pipeline: { status: 'idle', maxExternalArticles: 6 } });
   assert.match(h.document.body.textContent, /Ready to run the automated memo pipeline/);
-  assert.equal(h.document.querySelectorAll('.pipeline-stages li').length, 5);
+  assert.equal(h.document.querySelectorAll('.pipeline-stages li').length, 0);
   const runBtn = h.button('Generate memo automatically');
   assert.ok(runBtn);
   runBtn.click();
@@ -420,15 +420,118 @@ test('pipelineWindow renders live TypeScript pipeline-status-v1 stage, counts, a
       ]
     }
   });
-  const stages = [...h.document.querySelectorAll('.pipeline-stages li')];
-  assert.equal(stages[0].className, 'is-done');
-  assert.equal(stages[1].className, 'is-done');
-  assert.equal(stages[2].className, 'is-done');
-  assert.equal(stages[3].className, 'is-active');
-  assert.equal(stages[4].className, '');
   assert.match(h.document.body.textContent, /Adjudicating adversarial challenges/);
   const metricNums = [...h.document.querySelectorAll('.pipeline-metric strong')].map(n => n.textContent);
   assert.deepEqual(metricNums, ['18', '6', '5', '7']);
   assert.match(h.document.body.textContent, /Kyiv Post sabotage report/);
   assert.match(h.document.body.textContent, /Assured \(3\)/);
+});
+
+test('top-level 7-step process bar tracks New analysis, live AI stages monotonically, slim review, and publication', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4318/#/new', runScripts: 'outside-only' });
+  dom.window.fetch = async () => ({ ok: true, json: async () => ({ enabled: false }), text: async () => '{}' });
+  dom.window.requestAnimationFrame = cb => cb();
+  dom.window.setInterval = () => 1;
+  dom.window.setTimeout = () => 1;
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+
+  const C = dom.window.CTI;
+  const bar = dom.window.document.getElementById('process-bar');
+  assert.equal(C.PROCESS_STEPS.length, 7);
+
+  // 1. Initial #/new screen: visible, slim, Step 1 ready
+  C.state.route = 'new';
+  C.state.tab = 'brief';
+  C.renderProcessBar();
+  assert.equal(bar.hidden, false);
+  assert.equal(bar.classList.contains('is-slim'), true);
+  let steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps.length, 7);
+  assert.equal(steps[0].classList.contains('is-current'), true);
+  assert.equal(steps[0].getAttribute('aria-current'), 'step');
+  assert.equal(bar.querySelector('.process-live'), null);
+
+  // 2. Generating research plan on #/new: Step 1 lights up active/working + live AI spotlight
+  C.state.newAnalysis = { generating: true, draftReady: false, approving: false, model: 'claude-sonnet-5.5' };
+  C.renderProcessBar();
+  assert.equal(bar.classList.contains('is-slim'), false);
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[0].classList.contains('is-active'), true);
+  assert.equal(steps[0].classList.contains('is-working'), true);
+  assert.match(bar.querySelector('.process-live').textContent, /Copilot working · claude-sonnet-5.5/);
+
+  // 3. Draft plan ready on #/new: Step 1 done, Step 2 (Approve plan) active/human
+  C.state.newAnalysis = { generating: false, draftReady: true, approving: false, model: 'claude-sonnet-5.5' };
+  C.renderProcessBar();
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[0].classList.contains('is-done'), true);
+  assert.equal(steps[1].classList.contains('is-active'), true);
+  assert.equal(steps[1].classList.contains('is-human'), true);
+
+  // 4. Live pipeline on #/review: Collect & screen stays at Step 3 across collection <-> relevance, adjudication lights Step 5
+  const approvedBrief = {
+    scope: { status: 'approved', audience: 'Leadership' },
+    question: { id: 'rq-1', question: 'Did Poland face sabotage warnings?' },
+    requirements: [{ irId: 'ir-1', text: 'Warnings' }]
+  };
+  C.state.route = 'review';
+  C.state.tab = 'memo';
+  C.state.stageModels = { challenge: { provider: 'github-copilot-sdk', model: 'claude-opus-5.5' } };
+  C.state.view = {
+    journey: { brief: approvedBrief, sources: [], leads: [], rounds: [], memo: null },
+    pipeline: {
+      state: 'running',
+      workerActive: true,
+      currentStage: 'relevance',
+      stageDetail: 'Screening relevance (2): Reuters dispatch',
+      counts: { discoveredCandidates: 14, externalArticlesCaptured: 2 }
+    }
+  };
+  C.renderProcessBar();
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[2].classList.contains('is-working'), true, 'relevance stays on Step 3 (Collect & screen)');
+
+  C.state.view.pipeline.currentStage = 'collection';
+  C.renderProcessBar();
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[2].classList.contains('is-working'), true, 'subsequent URL fetch never jumps backward');
+
+  C.state.view.pipeline.currentStage = 'adjudication';
+  C.state.view.pipeline.stageDetail = 'Adjudicating adversarial challenges...';
+  C.state.view.pipeline.counts = { discoveredCandidates: 18, externalArticlesCaptured: 4, sourcesAssured: 4, claimsBuilt: 6 };
+  C.renderProcessBar();
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[0].classList.contains('is-done'), true);
+  assert.equal(steps[1].classList.contains('is-done'), true);
+  assert.equal(steps[2].classList.contains('is-done'), true);
+  assert.equal(steps[3].classList.contains('is-done'), true);
+  assert.equal(steps[4].classList.contains('is-working'), true);
+  assert.equal(steps[5].classList.contains('is-upcoming'), true);
+  assert.match(bar.querySelector('.process-live').textContent, /claude-opus-5.5/);
+  assert.match(bar.querySelector('.process-live').textContent, /Adjudicating adversarial challenges/);
+
+  // 5. Memo ready: Steps 1-6 done, Step 7 active/human, bar slims down (no live spotlight row)
+  C.state.view.journey.memo = { gate: { status: 'ready' } };
+  C.renderProcessBar();
+  assert.equal(bar.classList.contains('is-slim'), true);
+  assert.equal(bar.querySelector('.process-live'), null);
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[5].classList.contains('is-done'), true);
+  assert.equal(steps[6].classList.contains('is-human'), true);
+
+  // 6. Published: Step 7 marks published/done
+  C.state.view.memoReview = { publishedArtifactRef: 'memo/published.json' };
+  C.renderProcessBar();
+  steps = [...bar.querySelectorAll('.process-step')];
+  assert.equal(steps[6].classList.contains('is-published'), true);
+  assert.match(steps[6].textContent, /Published/);
+
+  // 7. Hidden on #/home and #/settings
+  C.state.route = 'home';
+  C.state.tab = 'now';
+  C.renderProcessBar();
+  assert.equal(bar.hidden, true);
+  dom.window.close();
 });
