@@ -66,9 +66,11 @@ async function main() {
   $('in-geo').value = 'Europe';
   $('in-audience').value = 'Leadership';
   $('in-output').value = 'memo';
+  $('in-org-relevance').checked = true;
   $('generated-plan').hidden = true;
   C.initBrief();
   C.startNew();
+  assert.equal($('in-org-relevance').checked, true, 'Include Vestas implications defaults ON');
   assert.equal($('in-question').value, '');
   assert.equal($('in-irs').value, '');
   assert.equal($('in-disc-queries').value, '');

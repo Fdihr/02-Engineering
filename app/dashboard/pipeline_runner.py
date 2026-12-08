@@ -45,6 +45,7 @@ STAGE_TO_UI: dict[str, str] = {
     "synthesize": "synthesis",
     "adjudication": "synthesis",
     "adjudicate": "synthesis",
+    "org-relevance": "synthesis",
     "memo": "memo",
     "draft": "memo",
     "complete": "completed",

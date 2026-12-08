@@ -215,7 +215,7 @@ class ModelTests(unittest.TestCase):
     def test_empty_run_shows_pending_stages_without_publication_claim(self):
         view = build_run_view("empty", [], [], [], "2026-10-26T00:00:00Z")
         self.assertEqual(len(view["panel1"]["stages"]), 6)
-        self.assertEqual(len(view["synthesis"]), 7)
+        self.assertEqual(len(view["synthesis"]), 8)
         self.assertTrue(all(stage["status"] == "pending" for stage in view["synthesis"]))
         self.assertFalse(any("publication" in item for item in view["waitingOn"]))
         journey = view["journey"]
@@ -529,8 +529,66 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(memo["keyJudgments"][0]["claimIds"], ["c1"])
         self.assertEqual(journey["queue"][0]["title"], "Run the AI Challenge")
         self.assertEqual(next(p for p in journey["phases"] if p["key"] == "memo")["state"], "active")
-        self.assertEqual(view["synthesis"][4]["name"], "memo")
-        self.assertNotEqual(view["synthesis"][4]["status"], "pending")
+        self.assertEqual(view["synthesis"][5]["name"], "memo")
+        self.assertNotEqual(view["synthesis"][5]["status"], "pending")
+
+    def test_journey_memo_projects_organizational_implications_and_scope_toggle(self):
+        org_implications = {
+            "organizationName": "Vestas",
+            "contextPackVersion": 1,
+            "overallRelevance": "direct",
+            "headline": "Remote administration exposure warrants internal VPN posture verification.",
+            "pathways": [
+                {
+                    "id": "p-1",
+                    "relevance": "direct",
+                    "category": "technology",
+                    "horizon": "immediate",
+                    "statement": "Exposed remote gateways create direct credential replay risk.",
+                    "mechanism": "Unpatched perimeter gateways match our remote service access profile.",
+                    "claimIds": ["c1"],
+                    "contextCards": [
+                        {
+                            "id": "tech-remote-ot-access",
+                            "category": "technology",
+                            "domain": "cti",
+                            "title": "Remote turbine diagnostics & OT access",
+                            "statement": "Service teams rely on governed remote administration channels.",
+                            "verifyInternally": "Confirm patch level with Enterprise Network Security.",
+                        }
+                    ],
+                }
+            ],
+            "internalVerificationGaps": ["Confirm patch level with Enterprise Network Security."],
+        }
+        docs = {
+            "approved-memo-scope.json": {
+                "id": "s1",
+                "status": "approved",
+                "purpose": {"value": "Assess VPN campaign", "origin": "human"},
+                "researchThesis": {"value": "Perimeter targeting", "origin": "human"},
+                "threatTopic": {"value": "VPN exploitation", "origin": "human"},
+                "audience": {"value": "CTI", "origin": "human"},
+                "geographies": {"value": ["Europe"], "origin": "human"},
+                "timeWindow": {"value": {"from": "2026-01-01T00:00:00Z", "to": "2026-02-01T00:00:00Z"}, "origin": "human"},
+                "requestedOutput": {"value": "memo", "origin": "human"},
+                "includeOrganizationalRelevance": {"value": True, "origin": "human"},
+            },
+            "synthesis/records/b1/synthesis-build-record.json": {"claimSetRef": {"artifactRef": "runs/r/synthesis/records/b1/claim-set.json"}},
+            "synthesis/records/b1/claim-set.json": {"claims": [{"id": "c1", "text": "VPN gateways exploited."}]},
+            "memo/m1/memo.json": {
+                "id": "m1",
+                "status": "draft",
+                "version": 1,
+                "memoStandardVersion": 2,
+                "bluf": [{"text": "VPN gateways exploited.", "claimIds": ["c1"]}],
+                "organizationalImplications": org_implications,
+            },
+        }
+        view = build_run_view("r", [file_entry(p) for p in docs], [{"relPath": p, "value": v} for p, v in docs.items()], [], "t")
+        self.assertIs(view["panel1"]["scope"]["includeOrganizationalRelevance"], True)
+        self.assertEqual(view["journey"]["memo"]["organizationalImplications"]["overallRelevance"], "direct")
+        self.assertEqual(view["journey"]["memo"]["organizationalImplications"]["pathways"][0]["contextCards"][0]["id"], "tech-remote-ot-access")
 
 
 if __name__ == "__main__":

@@ -100,6 +100,16 @@ const readRequestedOutput = (
     : undefined;
 };
 
+const readOriginatedBoolean = (
+  value: unknown
+): OriginatedValue<boolean> | undefined => {
+  if (!isRecord(value) || typeof value.value !== "boolean") {
+    return undefined;
+  }
+  const origin = readOrigin(value);
+  return origin ? { value: value.value, ...origin } : undefined;
+};
+
 const readScopeDefinition = (
   value: Record<string, unknown>
 ): Result<MemoScopeDefinition, MemoScopeApprovalError> => {
@@ -118,6 +128,10 @@ const readScopeDefinition = (
     value.requestedOutput === undefined
       ? undefined
       : readRequestedOutput(value.requestedOutput);
+  const includeOrganizationalRelevance =
+    value.includeOrganizationalRelevance === undefined
+      ? undefined
+      : readOriginatedBoolean(value.includeOrganizationalRelevance);
   if (
     !id ||
     !runId ||
@@ -130,7 +144,9 @@ const readScopeDefinition = (
     !audience ||
     !geographies ||
     !timeWindow.ok ||
-    (value.requestedOutput !== undefined && !requestedOutput)
+    (value.requestedOutput !== undefined && !requestedOutput) ||
+    (value.includeOrganizationalRelevance !== undefined &&
+      !includeOrganizationalRelevance)
   ) {
     return timeWindow.ok ? err("INVALID_MEMO_SCOPE") : timeWindow;
   }
@@ -144,7 +160,10 @@ const readScopeDefinition = (
     audience,
     geographies,
     timeWindow: timeWindow.value,
-    ...(requestedOutput ? { requestedOutput } : {})
+    ...(requestedOutput ? { requestedOutput } : {}),
+    ...(includeOrganizationalRelevance
+      ? { includeOrganizationalRelevance }
+      : {})
   });
 };
 

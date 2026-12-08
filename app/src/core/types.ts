@@ -22,6 +22,7 @@ type MemoScopeDefinition = {
     to: string;
   }>;
   requestedOutput?: OriginatedValue<"brief" | "memo" | "assessment">;
+  includeOrganizationalRelevance?: OriginatedValue<boolean>;
 };
 
 export type MemoScopeProposal = MemoScopeDefinition & {

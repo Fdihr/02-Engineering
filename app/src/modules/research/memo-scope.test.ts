@@ -87,3 +87,31 @@ test("approved scope validation enforces artifact lineage and chronology", () =>
     { ok: false, error: "SCOPE_APPROVED_AFTER_USE" }
   );
 });
+
+test("memo scope supports optional includeOrganizationalRelevance toggle", () => {
+  const approved = approveMemoScope(
+    {
+      ...proposal,
+      includeOrganizationalRelevance: { value: true, origin: "human" }
+    },
+    "analyst-001",
+    "2026-06-30T12:00:00.000Z"
+  );
+  assert.equal(approved.ok, true);
+  if (!approved.ok) return;
+  assert.deepEqual(approved.value.includeOrganizationalRelevance, {
+    value: true,
+    origin: "human"
+  });
+  const validated = validateApprovedMemoScope(
+    {
+      ...approved.value,
+      artifactRef: "runs/research-run-001/memo-scopes/scope-001/v1/approved-memo-scope.json",
+      artifactSha256: "a".repeat(64)
+    },
+    "2026-07-01T00:00:00.000Z"
+  );
+  assert.equal(validated.ok, true);
+  if (!validated.ok) return;
+  assert.equal(validated.value.includeOrganizationalRelevance?.value, true);
+});

@@ -361,7 +361,7 @@ C.panes.settings();
                 data = json.loads(response.read())
                 self.assertEqual(data["settings"]["model"], "saved-model")
                 self.assertEqual({step["id"] for step in data["workflow"] if step["kind"] == "ai"},
-                                 {"research-question", "relevance", "extract", "build", "challenge", "key-judgements", "memo-writer"})
+                                 {"research-question", "relevance", "extract", "build", "challenge", "org-relevance", "key-judgements", "memo-writer"})
                 self.assertTrue(any(step["kind"] == "human" for step in data["workflow"]))
                 self.assertTrue(any(step["kind"] == "system" for step in data["workflow"]))
         with patch("dashboard.server.available_models", return_value=[{"id": "test-model", "name": "Test"}]):
@@ -394,6 +394,82 @@ C.panes.settings();
             with self.assertRaises(HTTPError) as failed:
                 urlopen(request)
             self.assertEqual(failed.exception.code, 400)
+
+    def test_context_pack_endpoints_and_scope_org_relevance_toggle(self):
+        from dashboard.server import _scope_proposal
+        with urlopen(self.base + "/api/context-pack") as response:
+            initial = json.loads(response.read())
+        self.assertEqual(initial["source"], "starter")
+        self.assertEqual(initial["pack"]["organizationName"], "Vestas")
+        self.assertGreaterEqual(len(initial["pack"]["cards"]), 15)
+        ports_card = next(c for c in initial["pack"]["cards"] if c["id"] == "ctx-ops-ports-vessels")
+        self.assertTrue(any("Esbjerg" in dp["label"] for dp in ports_card.get("dataPoints", [])))
+
+        edited_cards = list(initial["pack"]["cards"])
+        edited_cards.append({
+            "id": "custom-port-marshalling",
+            "category": "supply-chain",
+            "domain": "physical-security",
+            "title": "Baltic marshalling port staging",
+            "statement": "Offshore nacelle staging relies on Baltic marshalling ports.",
+            "dataPoints": [
+                {"label": "Rønne, Bornholm", "detail": "Baltic staging quay"},
+                {"label": "Gdańsk", "detail": "   "},
+            ],
+            "enabled": True,
+        })
+        save_req = Request(
+            self.base + "/api/context-pack",
+            data=json.dumps({"pack": {**initial["pack"], "cards": edited_cards}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urlopen(save_req) as response:
+            saved = json.loads(response.read())
+        self.assertTrue(saved["ok"])
+        self.assertEqual(saved["source"], "local-override")
+        self.assertEqual(saved["pack"]["version"], initial["pack"]["version"] + 1)
+        saved_custom = next(c for c in saved["pack"]["cards"] if c["id"] == "custom-port-marshalling")
+        self.assertEqual(
+            saved_custom["dataPoints"],
+            [{"label": "Rønne, Bornholm", "detail": "Baltic staging quay"}, {"label": "Gdańsk"}],
+        )
+        self.assertTrue((self.run_dir.parent / ".vestas-context-pack.json").is_file())
+
+        all_disabled = [{**c, "enabled": False} for c in edited_cards]
+        bad_req = Request(
+            self.base + "/api/context-pack",
+            data=json.dumps({"pack": {**saved["pack"], "cards": all_disabled}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with self.assertRaises(HTTPError) as failed:
+            urlopen(bad_req)
+        self.assertEqual(failed.exception.code, 400)
+
+        reset_req = Request(
+            self.base + "/api/context-pack/reset",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+        )
+        with urlopen(reset_req) as response:
+            reset_data = json.loads(response.read())
+        self.assertTrue(reset_data["ok"])
+        self.assertEqual(reset_data["source"], "starter")
+        self.assertFalse((self.run_dir.parent / ".vestas-context-pack.json").exists())
+
+        base_payload = {
+            "purpose": "Assess maritime disruption",
+            "researchThesis": "Baltic cable and port incidents",
+            "threatTopic": "Subsea & port security",
+            "audience": "Physical Security",
+            "geographies": "Baltic Sea",
+            "from": "2026-01-01",
+            "to": "2026-02-01",
+            "requestedOutput": "memo",
+        }
+        prop_on = _scope_proposal({**base_payload, "includeOrganizationalRelevance": True}, "run-1")
+        self.assertEqual(prop_on["includeOrganizationalRelevance"], {"value": True, "origin": "human"})
+        prop_off = _scope_proposal({**base_payload, "includeOrganizationalRelevance": False}, "run-1")
+        self.assertEqual(prop_off["includeOrganizationalRelevance"], {"value": False, "origin": "human"})
 
     def test_intent_requires_identity_and_preserves_existing_run(self):
         with patch("dashboard.server._run_npm_script") as runner:

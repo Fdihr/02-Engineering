@@ -95,7 +95,8 @@ async function main() {
   document.listeners.DOMContentLoaded();
   await flush();
   const state = window.CTI.state;
-  assert.equal(document.querySelectorAll('#model-workflow select').length, 7);
+  assert.equal(document.querySelectorAll('#model-workflow select').length, 8);
+  assert.ok(document.getElementById('stage-model-org-relevance'));
   assert.equal(document.getElementById('stage-model-challenge').value, 'reasoning');
   assert.equal(document.getElementById('btn-save-model').disabled, true);
   assert.match(document.getElementById('draft-question-model').textContent, /default/i);

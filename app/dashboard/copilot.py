@@ -19,6 +19,7 @@ WORKFLOW_STEPS = [
     {"kind": "ai", "id": "extract", "label": "Extract & assure observations", "description": "Extracts dated, attributed observations and verifies byte-anchored source quotes deterministically."},
     {"kind": "ai", "id": "build", "label": "Build cross-source synthesis", "description": "Synthesises atomic claims across assured source notes within deterministic confidence ceilings."},
     {"kind": "ai", "id": "challenge", "label": "Challenge claims", "description": "Tests every claim for single-source dependence, overreach, and competing explanations; caveats carry into the memo."},
+    {"kind": "ai", "id": "org-relevance", "label": "Assess Vestas implications", "description": "Maps adjudicated claims to the governed Vestas context pack with dual lineage; never invents external facts."},
     {"kind": "ai", "id": "key-judgements", "label": "Select key judgements", "description": "Selects at most one bounded key judgement per research question or records an explicit evidence gap."},
     {"kind": "ai", "id": "memo-writer", "label": "Draft intelligence memo", "description": "Writes the memo from verified claims, preserving verbatim source links and open caveats."},
     {"kind": "system", "label": "Verify citations & policy", "description": "Deterministic claim-lineage, confidence-ceiling, and section verification before review."},

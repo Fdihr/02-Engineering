@@ -127,11 +127,12 @@ The current product path uses GitHub Copilot (`github-copilot-sdk`); Foundry is 
 ### F9.2 Rebuilt 2-gate desktop UI — Done
 - [x] Stripped interim manual Sources and Synthesis gates; surfaces are `Analyses` (`#/home`), `New analysis` (`#/new`), `Memo` (`#/review`), `Audit` (`#/audit`), and `Settings` (`#/settings`).
 
-## E10 Organizational relevance — Later (M4)
+## E10 Organizational relevance — Done (M4)
 
-- *As a reader at Vestas, I want to know why supported external facts matter to us, without the context altering the facts.*
-- [ ] Approve a small governed Vestas context pack.
-- [ ] Dual-lineage relevance assessment after external synthesis.
+- *As a reader at Vestas, I want to know why supported external facts matter to us across Cyber Threat Intelligence and Physical Security, without internal context altering external facts.*
+- [x] Governed strategic starter pack (`vestas-strategic-starter-v1.json`, 18 cards across `footprint`, `operations`, `market`, `technology`, `supply-chain` and `cti` / `physical-security` / `both`) + `#/settings` card editor with git-ignored local override (`<runs-root>/.vestas-context-pack.json`) and reset-to-starter.
+- [x] Gate 1 **"Include Vestas implications"** scope toggle (default ON) + dedicated post-adjudication `org-relevance` AI stage (`Assess Vestas implications` in `#/settings` workflow models) recording `org-relevance-record.json`.
+- [x] Dual-lineage memo projection (`## Implications for Vestas` + *Verify internally* prompts + `organizational-relevance-lineage` verification check) and `#/review` dual-lineage hover card & inspector.
 
 ## E11 Operations and hardening — Later (M5)
 
@@ -145,4 +146,5 @@ The current product path uses GitHub Copilot (`github-copilot-sdk`); Foundry is 
 
 - **M1 First published live memo — Done**: Live run `poland-sabotage-2026-11` executed end-to-end through `pipeline:run` (63 Seerist leads, 3 assured sources, 49 byte-anchored quotes, 40 synthesis claims) and published as a local package.
 - **M2 Memo house outline & polish — Done**: `memo-standard-v4` executive memo writer, full adjudicated claim pool, proportional multi-paragraph composition, and `#/review` inspector provenance live and tested.
-- **Next up (M3)**: Broaden Seerist endpoint coverage beyond `/v1/wod` and evaluate bounded OSINT search.
+- **M3 Broad Seerist collection — Done**: Multi-endpoint Seerist collection (`breaking-events`, `verified-events`, `hotspots` + `clusterId`, Scribe structured event leads, AOI mapping, `x-api-key` pagination redaction) and `question-relevance-prompt-v3` shipped.
+- **M4 Organizational relevance (E10) — Done**: Governed Vestas exposure context pack (CTI + Physical Security), `#/settings` editor, Gate 1 toggle, post-adjudication `org-relevance` stage, and Gate 2 dual-lineage **Implications for Vestas** callout + inspector live and verified. Optional Azure AI Foundry runtime adapter (`E8 / F8.2`) remains open.

@@ -1,0 +1,399 @@
+{
+  "schemaVersion": "organizational-context-pack-v1",
+  "id": "vestas-strategic-context-pack",
+  "organizationName": "Vestas",
+  "version": 1,
+  "updatedAt": "2026-04-20T00:00:00.000Z",
+  "updatedBy": "starter-template",
+  "governanceNote": "Strategic organizational exposure profile spanning Cyber Threat Intelligence and Physical Security. Describes high-level business, geographic, operational, technology, and supply-chain exposure classes only; never treat as a live internal asset inventory, patch register, or personnel roster.",
+  "cards": [
+    {
+      "id": "ctx-footprint-europe-hubs",
+      "category": "footprint",
+      "domain": "both",
+      "title": "Northern & Central European headquarters, R&D, and regional hubs",
+      "statement": "Core corporate leadership, engineering R&D, and operational coordination hubs operate across Denmark, Germany, and broader Northern and Central Europe.",
+      "dataPoints": [
+        {
+          "label": "Aarhus, Denmark",
+          "detail": "Global headquarters, core engineering & fleet diagnostics"
+        },
+        {
+          "label": "Copenhagen, Denmark",
+          "detail": "Corporate leadership & public affairs office"
+        },
+        {
+          "label": "Hamburg, Germany",
+          "detail": "Vestas Northern & Central Europe (NCE) regional headquarters"
+        },
+        {
+          "label": "Madrid, Spain",
+          "detail": "Vestas Mediterranean (MED) regional headquarters"
+        },
+        {
+          "label": "Porto, Portugal",
+          "detail": "Engineering & software R&D design centre"
+        },
+        {
+          "label": "Isle of Wight, UK",
+          "detail": "Blade technology & composite R&D centre"
+        },
+        {
+          "label": "Warsaw & Szczecin, Poland",
+          "detail": "Central Europe operations, engineering & shared services hubs"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-footprint-global-regions",
+      "category": "footprint",
+      "domain": "both",
+      "title": "Americas, APAC, and MED/MEA regional presence",
+      "statement": "Commercial offices, service centers, and project delivery teams operate across North and Latin America, Asia-Pacific, the Middle East, and Africa.",
+      "dataPoints": [
+        {
+          "label": "Portland, Oregon, US",
+          "detail": "Vestas Americas regional headquarters"
+        },
+        {
+          "label": "São Paulo, Brazil",
+          "detail": "Latin America (LATAM) commercial & operations hub"
+        },
+        {
+          "label": "Singapore",
+          "detail": "Vestas Asia-Pacific (APAC) regional headquarters"
+        },
+        {
+          "label": "Chennai, India",
+          "detail": "Global R&D, supply-chain & APAC engineering centre"
+        },
+        {
+          "label": "Melbourne, Australia",
+          "detail": "Australia & New Zealand commercial and service hub"
+        },
+        {
+          "label": "Tokyo, Seoul & Taipei",
+          "detail": "North-East Asia offshore & onshore project offices"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-footprint-mobile-workforce",
+      "category": "footprint",
+      "domain": "physical-security",
+      "title": "Mobile field service technicians, expats, and duty-of-care travel",
+      "statement": "Wind-turbine technicians, commissioning engineers, and project staff travel cross-border and work in remote or rural areas where civil unrest, violent crime, kidnap-for-ransom, transport strikes, or sudden border closures affect duty of care.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-footprint-exec-events",
+      "category": "footprint",
+      "domain": "both",
+      "title": "Executive travel, energy summits, and brand visibility",
+      "statement": "High-profile participation in international energy summits, public tenders, and wind-project inaugurations can attract activist disruption, protest activity, or targeted executive social engineering.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-ops-manufacturing",
+      "category": "operations",
+      "domain": "both",
+      "title": "Blade, nacelle, tower, and control-system manufacturing plants",
+      "statement": "Industrial manufacturing and assembly plants across Europe, the Americas, and Asia depend on uninterrupted physical site access, local power/utilities, and factory IT/OT availability to maintain turbine delivery schedules.",
+      "dataPoints": [
+        {
+          "label": "Ringkøbing & Lem, Denmark",
+          "detail": "Nacelle, hub & prototype manufacturing"
+        },
+        {
+          "label": "Lindø (Odense) & Nakskov, Denmark",
+          "detail": "Offshore V236-15.0 MW nacelle assembly & blade manufacturing"
+        },
+        {
+          "label": "Szczecin & Goleniów, Poland",
+          "detail": "Offshore nacelle assembly hub & blade manufacturing plant"
+        },
+        {
+          "label": "Taranto, Italy",
+          "detail": "Offshore V236-15.0 MW blade manufacturing plant"
+        },
+        {
+          "label": "Daimiel, Spain",
+          "detail": "Blade manufacturing plant"
+        },
+        {
+          "label": "Windsor & Brighton, Colorado, US",
+          "detail": "North American blade & nacelle manufacturing plants"
+        },
+        {
+          "label": "Aquiraz (Ceará), Brazil",
+          "detail": "LATAM nacelle & hub assembly plant"
+        },
+        {
+          "label": "Chennai & Ahmedabad, India",
+          "detail": "Nacelle, hub & blade manufacturing plants"
+        },
+        {
+          "label": "Tianjin, China",
+          "detail": "Integrated nacelle, blade, generator & control manufacturing"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-ops-ports-vessels",
+      "category": "operations",
+      "domain": "physical-security",
+      "title": "Marshalling ports, offshore staging terminals, and service vessels",
+      "statement": "Offshore wind installation and service operations rely on coastal marshalling ports, heavy-lift installation vessels, and crew transfer vessels (CTVs) in European, Atlantic, and Asia-Pacific waters.",
+      "dataPoints": [
+        {
+          "label": "Esbjerg, Denmark",
+          "detail": "Primary North Sea offshore wind marshalling & pre-assembly port"
+        },
+        {
+          "label": "Rønne (Bornholm), Denmark",
+          "detail": "Baltic Sea offshore wind staging & load-out terminal"
+        },
+        {
+          "label": "Świnoujście & Szczecin, Poland",
+          "detail": "Baltic offshore installation & component staging ports"
+        },
+        {
+          "label": "Cuxhaven & Bremerhaven, Germany",
+          "detail": "German Bight offshore marshalling & O&M vessel bases"
+        },
+        {
+          "label": "IJmuiden, Eemshaven & Oostende, NL / BE",
+          "detail": "Southern North Sea offshore staging & SOV/CTV service hubs"
+        },
+        {
+          "label": "Hull, Grimsby & Great Yarmouth, UK",
+          "detail": "UK East Coast offshore wind staging & O&M marine bases"
+        },
+        {
+          "label": "Taichung, Taiwan",
+          "detail": "Taiwan Strait offshore wind pre-assembly & service port"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-ops-wind-parks",
+      "category": "operations",
+      "domain": "both",
+      "title": "Onshore and offshore wind-park construction and O&M sites",
+      "statement": "Geographically dispersed, often remote or unmanned wind-park construction and operations-and-maintenance (O&M) sites face exposure to copper/cable theft, vandalism, activist trespass, hybrid sabotage, and severe weather.",
+      "dataPoints": [
+        {
+          "label": "North Sea & Baltic Sea basins",
+          "detail": "High-density European offshore construction & SOV/CTV service zones"
+        },
+        {
+          "label": "Nordics, Germany, Iberia & Poland",
+          "detail": "Core European onshore wind construction & O&M fleet"
+        },
+        {
+          "label": "US Great Plains, Texas & Midwest",
+          "detail": "Large-scale North American onshore fleet & repowering sites"
+        },
+        {
+          "label": "Northeast Brazil (Bahia, RN & Ceará)",
+          "detail": "Remote onshore wind complexes & collector substations"
+        },
+        {
+          "label": "Australia, India & Taiwan Strait",
+          "detail": "APAC onshore wind parks & offshore installation zones"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-ops-scada-ot",
+      "category": "operations",
+      "domain": "cti",
+      "title": "Wind-park SCADA, remote monitoring, and plant control interfaces",
+      "statement": "Service operations centers maintain continuous remote diagnostics, telemetry, and operational technology (OT/ICS) connectivity to wind-park substations, plant controllers, and turbines.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-market-critical-infra",
+      "category": "market",
+      "domain": "both",
+      "title": "European and allied renewable-energy critical infrastructure profile",
+      "statement": "As a major contributor to European and allied electricity generation and energy-transition infrastructure, wind energy sits within the targeting profile of state-aligned espionage, cyber pre-positioning, and hybrid subsea/grid intimidation.",
+      "dataPoints": [
+        {
+          "label": "North Sea & Baltic subsea energy corridors",
+          "detail": "Offshore wind arrays, export cables & offshore substations"
+        },
+        {
+          "label": "ENTSO-E continental & Nordic synchronous grids",
+          "detail": "Utility-scale European wind generation & grid-code interfaces"
+        },
+        {
+          "label": "UK, North American & Australian bulk power systems",
+          "detail": "Regulated utility-scale renewable generation assets"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-market-customers-grid",
+      "category": "market",
+      "domain": "both",
+      "title": "Utility, IPP, and grid-operator customer ecosystem",
+      "statement": "Vestas maintains operational, commercial, and network interfaces with electric utilities, independent power producers (IPPs), offshore wind joint ventures, and transmission system operators (TSOs).",
+      "enabled": true
+    },
+    {
+      "id": "ctx-market-geopolitics",
+      "category": "market",
+      "domain": "both",
+      "title": "Sanctions, trade tariffs, and host-country regulatory stability",
+      "statement": "Global wind project execution and equipment cross-border flows are sensitive to export controls, clean-tech tariff disputes, sanctions regimes, and sudden host-country permitting or political shifts.",
+      "dataPoints": [
+        {
+          "label": "US Inflation Reduction Act (IRA) & tariff regimes",
+          "detail": "Domestic-content rules, tax-credit eligibility & clean-tech import duties"
+        },
+        {
+          "label": "EU Net-Zero Industry Act (NZIA) & auction resilience criteria",
+          "detail": "Cybersecurity, responsible business conduct & supply-chain pre-qualification"
+        },
+        {
+          "label": "EU, US & UK export controls and sanctions",
+          "detail": "Dual-use power electronics, composites & restricted-jurisdiction compliance"
+        },
+        {
+          "label": "Taiwan Strait & South China Sea geopolitical risk",
+          "detail": "East Asian offshore project continuity & regional trade disruption"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-tech-enterprise-cloud",
+      "category": "technology",
+      "domain": "cti",
+      "title": "Global enterprise identity, cloud productivity, and SaaS backbone",
+      "statement": "Global enterprise operations rely on centralized cloud identity/SSO, enterprise collaboration suites, ERP, and SaaS platforms targeted by credential phishing, session/token theft, and SaaS supply-chain compromise.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-tech-edge-vulns",
+      "category": "technology",
+      "domain": "cti",
+      "title": "Internet-facing perimeter gateways, VPNs, and enterprise web/app stacks",
+      "statement": "Exploited zero-days and critical CVEs in enterprise firewalls, VPN gateways, load balancers, file-transfer tools, or common web/application runtimes represent a priority exposure class whenever deployed; exact internal product presence is never assumed from external reporting.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-tech-engineering-ip",
+      "category": "technology",
+      "domain": "cti",
+      "title": "Proprietary turbine engineering IP, control software, and developer pipelines",
+      "statement": "Aerodynamic blade designs, turbine control algorithms, simulation models, source-code repositories, and software build pipelines represent high-value industrial espionage and open-source package supply-chain targets.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-tech-field-endpoints",
+      "category": "technology",
+      "domain": "cti",
+      "title": "Field maintenance laptops, diagnostic tooling, and contractor endpoints",
+      "statement": "Portable service laptops and third-party technician devices operate across public/cellular networks and connect to local turbine and substation maintenance interfaces.",
+      "enabled": true
+    },
+    {
+      "id": "ctx-supply-tier-suppliers",
+      "category": "supply-chain",
+      "domain": "both",
+      "title": "Specialized mechanical, composite, power-electronics, and rare-earth suppliers",
+      "statement": "Turbine manufacturing depends on specialized global tier-1 and tier-2 suppliers for castings, bearings, composite materials, power converters, transformers, semiconductors, and permanent magnets where ransomware or plant stoppages can delay assembly.",
+      "dataPoints": [
+        {
+          "label": "NdFeB permanent magnets & rare earths (NdPr / Dy / Tb)",
+          "detail": "Generator magnet refining & supply concentrated in East Asia"
+        },
+        {
+          "label": "IGBT power semiconductors & converter modules",
+          "detail": "Full-scale power converters & grid-compliance electronics"
+        },
+        {
+          "label": "HV step-up transformers & switchgear",
+          "detail": "Long-lead nacelle & wind-park substation electrical equipment"
+        },
+        {
+          "label": "Carbon fiber, glass fiber, core & epoxy resin systems",
+          "detail": "Structural composite feedstocks for onshore & offshore blades"
+        },
+        {
+          "label": "Large nodular iron castings, forgings & main bearings",
+          "detail": "Heavy drivetrain hubs, bedplates, gearboxes & pitch/yaw bearings"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-supply-logistics-corridors",
+      "category": "supply-chain",
+      "domain": "physical-security",
+      "title": "Maritime chokepoints and oversize project-cargo transport corridors",
+      "statement": "Global component delivery relies on maritime shipping lanes (including Red Sea/Suez, Baltic/North Sea, English Channel, Panama, and Indo-Pacific routes) and specialized oversize road and rail corridors.",
+      "dataPoints": [
+        {
+          "label": "Red Sea, Bab el-Mandeb & Suez Canal",
+          "detail": "Asia–Europe maritime transit for components & tooling (Cape reroute exposure)"
+        },
+        {
+          "label": "Danish Straits, Kiel Canal & Baltic Sea",
+          "detail": "Short-sea offshore blade/nacelle shipping between DK, PL, DE & UK"
+        },
+        {
+          "label": "English Channel & North Sea lanes",
+          "detail": "High-traffic Ro-Ro & heavy-lift vessel routes for European wind projects"
+        },
+        {
+          "label": "Panama Canal & transatlantic heavy-lift lanes",
+          "detail": "Inter-regional project-cargo transit serving Americas wind markets"
+        },
+        {
+          "label": "Permitted oversize road & rail corridors (EU / US)",
+          "detail": "Bridge, tunnel & port-to-site heavy-haul routes for 80 m+ blades and towers"
+        }
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ctx-supply-third-party-compliance",
+      "category": "supply-chain",
+      "domain": "both",
+      "title": "Managed IT/OT service providers and NIS2 / CER resilience obligations",
+      "statement": "Operations incorporate third-party IT, cloud, engineering, and O&M subcontractors alongside European NIS2, CER, and national critical-infrastructure cyber and physical incident-reporting obligations.",
+      "dataPoints": [
+        {
+          "label": "EU NIS2 Directive (Energy — Sector of High Criticality)",
+          "detail": "24h early warning / 72h incident reporting & supply-chain cyber security"
+        },
+        {
+          "label": "EU CER Directive (Critical Entities Resilience)",
+          "detail": "Physical & all-hazards resilience obligations for critical energy entities"
+        },
+        {
+          "label": "German IT-SiG / KRITIS & national NIS2 laws",
+          "detail": "National critical-infrastructure operator & supplier security mandates"
+        },
+        {
+          "label": "NERC CIP (North America)",
+          "detail": "Bulk Electric System cyber & physical security standards for utility interfaces"
+        },
+        {
+          "label": "UK Cyber Assessment Framework (CAF) & Australian SOCI Act",
+          "detail": "Critical energy infrastructure cyber & physical resilience regimes"
+        }
+      ],
+      "enabled": true
+    }
+  ]
+}

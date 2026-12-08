@@ -113,6 +113,13 @@
           <p class="meta">Letters, digits, dots and dashes. Must be new.</p>
           <span class="hint" id="run-id-hint"></span>
         </div>
+
+        <div class="field field-wide vestas-scope-toggle">
+          <label class="check" for="in-org-relevance">
+            <input type="checkbox" id="in-org-relevance" checked>
+            <span><strong>Include Vestas implications</strong> — map verified findings to the governed Vestas context pack after claim adjudication, with dual external-and-internal lineage.</span>
+          </label>
+        </div>
           </div>
         </details>
           <div class="btn-row plan-generate">
@@ -167,7 +174,17 @@
     <div class="tab-pane" id="pane-memo" hidden></div>
     <div class="tab-pane" id="pane-audit" hidden></div>
     <div class="tab-pane" id="pane-settings" aria-label="Settings" hidden>
-      <section class="model-settings" aria-labelledby="model-settings-heading">
+      <div class="page-head">
+        <h2>Settings</h2>
+        <p class="meta">Workflow models, organizational exposure context, connections and workspace.</p>
+      </div>
+      <div class="view-tabs settings-tabs" id="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button class="view-tab" id="settings-tab-models" type="button" role="tab" data-settings-tab="models" aria-selected="true" aria-controls="model-settings">Workflow models</button>
+        <button class="view-tab" id="settings-tab-context" type="button" role="tab" data-settings-tab="context" aria-selected="false" tabindex="-1" aria-controls="integration-settings">Vestas context <span class="tab-count" id="settings-context-count" hidden></span></button>
+        <button class="view-tab" id="settings-tab-connections" type="button" role="tab" data-settings-tab="connections" aria-selected="false" tabindex="-1" aria-controls="integration-settings">Connections &amp; keys</button>
+        <button class="view-tab" id="settings-tab-workspace" type="button" role="tab" data-settings-tab="workspace" aria-selected="false" tabindex="-1" aria-controls="integration-settings">Workspace</button>
+      </div>
+      <section class="model-settings" id="model-settings" role="tabpanel" aria-labelledby="model-settings-heading">
         <div class="section-head"><h2 id="model-settings-heading">Workflow models</h2><span class="meta">Shared across analyses in this run folder</span></div>
         <p class="meta prose">Choose a default, then change the model wherever the workflow uses AI reasoning. Changes apply to future invocations, not recorded answers. Human decisions and deterministic checks have no model.</p>
         <div class="model-connections">
@@ -190,7 +207,7 @@
         </div>
         <p class="meta prose">Only available models from your account are offered. An unavailable saved model is never silently replaced. If sign-in is required, sign in to GitHub Copilot CLI on this PC, then refresh.</p>
       </section>
-      <div id="integration-settings"></div>
+      <div id="integration-settings" role="tabpanel" hidden></div>
     </div>
   </main>
 
