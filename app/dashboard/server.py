@@ -53,10 +53,19 @@ SESSION_COOKIE = "cti_workbench_session"
 SESSION_SECONDS = 8 * 60 * 60
 
 
-def render_page(run_id: str, poll_ms: int = 2000) -> str:
+def render_page(run_id: str, poll_ms: int = 2000, initial_runs: list[dict[str, Any]] | None = None) -> str:
     safe_id = re.sub(r"[^a-zA-Z0-9._-]", "", run_id)
     template = Template((DASHBOARD_DIR / "page.html").read_text(encoding="utf-8"))
-    return template.substitute(run_id=html.escape(safe_id, quote=True), poll_ms=max(500, int(poll_ms)))
+    runs_json = (
+        json.dumps(initial_runs, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        if initial_runs is not None
+        else "null"
+    )
+    return template.substitute(
+        run_id=html.escape(safe_id, quote=True),
+        poll_ms=max(500, int(poll_ms)),
+        initial_runs_json=runs_json,
+    )
 
 
 def render_login_page() -> str:
@@ -1676,7 +1685,8 @@ def _make_handler(run_dir: Path, run_id: str, cache_ms: int) -> type[BaseHTTPReq
                 return
             if parsed.path == "/":
                 _, target_id = _resolve_target_run(requested_run)
-                self._send(200, "text/html; charset=utf-8", render_page(target_id))
+                boot_runs = list_available_runs(runs_root, active_runs=pipeline_runner.ACTIVE)
+                self._send(200, "text/html; charset=utf-8", render_page(target_id, initial_runs=boot_runs))
                 return
             if parsed.path == "/api/runs":
                 self._send(200, "application/json; charset=utf-8", json.dumps({"runs": list_available_runs(runs_root, active_runs=pipeline_runner.ACTIVE), "defaultRunId": run_id}, ensure_ascii=False))

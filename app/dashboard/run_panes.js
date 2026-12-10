@@ -1956,18 +1956,26 @@
     var mr = state.view && state.view.memoReview;
     var rev = state.view && state.view.memoRevision;
     if (rev && rev.parentMemoId && rev.parentMemoId !== m.id) rev = null;
+    var canReview = !C.access || C.access().canReviewAndPublish;
 
     var published = Boolean((mr && mr.publishedArtifactRef) || (m.gate && m.gate.status === 'published'));
     if (published) {
       var headPub = el('div', 'section-head');
-      add(headPub, el('h3', null, 'Gate 2 · Published'), el('span', 'mark done', 'Published'));
+      add(headPub, el('h3', null, canReview ? 'Gate 2 · Published' : 'Published briefing'), el('span', 'mark done', 'Published'));
       add(box, headPub,
-        el('p', 'meta', 'Published by ' + ((mr && mr.publishedBy) || C.analyst() || 'analyst') + ((mr && mr.publishedAt) ? ' · ' + when(mr.publishedAt) : '') + '.'));
+        el('p', 'meta', 'Published by ' + ((mr && mr.publishedBy) || C.analyst() || 'CTI team') + ((mr && mr.publishedAt) ? ' · ' + when(mr.publishedAt) : '') + '.'));
       var dlRow = el('div', 'btn-row');
       var dl = el('a', 'btn-primary', 'Download published package');
       dl.href = '/api/published-memo?run=' + encodeURIComponent(state.runId) + '&memo=' + encodeURIComponent(m.id);
       add(dlRow, dl);
       box.appendChild(dlRow);
+      return box;
+    }
+
+    if (!canReview) {
+      var headRo = el('div', 'section-head');
+      add(headRo, el('h3', null, 'Read-only view'), el('span', 'mark', 'Unpublished'));
+      add(box, headRo, el('p', 'meta', 'Publication and revision controls are available in Analyst view.'));
       return box;
     }
 
@@ -2365,6 +2373,23 @@
     var j = C.journey();
     var host = $('pane-memo');
     if (!j) return;
+    var canViewUnpublished = !C.access || C.access().canViewUnpublished;
+    var mr = state.view && state.view.memoReview;
+    var isPublished = Boolean(
+      (mr && mr.publishedArtifactRef) ||
+      (j.memo && j.memo.gate && j.memo.gate.status === 'published')
+    );
+    if (!canViewUnpublished && (!j.memo || !isPublished)) {
+      var notice = el('div', 'empty-state');
+      var backBtn = el('button', 'btn-secondary', 'Back to briefings');
+      backBtn.type = 'button';
+      backBtn.addEventListener('click', function () { C.navigate('home'); });
+      add(notice,
+        el('h3', null, 'Briefing not published for stakeholder access'),
+        el('p', null, 'This analysis is still in progress or awaiting editorial approval. Published briefings are available on the Briefings overview.'),
+        add(el('div', 'btn-row'), backBtn));
+      return C.replace(host, notice);
+    }
     if (!j.memo) return C.replace(host, pipelineWindow(j));
     C.replace(host, reviewWindow(j.memo, j));
   };

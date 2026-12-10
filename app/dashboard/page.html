@@ -27,22 +27,25 @@
         <nav class="topnav" aria-label="Workbench">
           <a href="#/home" id="nav-home">Analyses</a>
           <a href="#/review" id="nav-review">Memo</a>
-          <a href="#/new" id="nav-new">New analysis</a>
-          <a href="#/audit" id="nav-audit">Audit</a>
-          <a href="#/settings" id="nav-settings">Settings</a>
+          <a href="#/audit" id="nav-audit" data-analyst-only="1">Audit</a>
+          <a href="#/settings" id="nav-settings" data-analyst-only="1">Settings</a>
         </nav>
       </div>
       <div class="topbar-actions">
-        <label class="shell-field" for="run-select">Analysis
+        <label class="shell-field" id="shell-run-wrap" for="run-select">Analysis
           <select class="run-select" id="run-select"></select>
         </label>
-        <label class="shell-field" for="analyst-id">Analyst
+        <label class="shell-field" id="shell-analyst-wrap" for="analyst-id">Analyst
           <input class="shell-input" id="analyst-id" type="text" placeholder="Your ID" autocomplete="off" spellcheck="false">
         </label>
-        <label class="shell-check" id="test-mode-wrap" for="test-mode" title="Run analyses without a Seerist API key using simulated [TEST] source fixtures while executing all remaining pipeline steps">
+        <label class="shell-check" id="test-mode-wrap" for="test-mode" data-analyst-only="1" title="Run analyses without a Seerist API key using simulated [TEST] source fixtures while executing all remaining pipeline steps">
           <input id="test-mode" type="checkbox">
           <span>Test</span>
         </label>
+        <div class="role-switch" id="access-role-switch" role="group" aria-label="Access view">
+          <button type="button" class="role-switch-btn" id="role-btn-analyst" data-role="analyst" aria-pressed="true">Analyst</button>
+          <button type="button" class="role-switch-btn" id="role-btn-stakeholder" data-role="stakeholder" aria-pressed="false">Stakeholder</button>
+        </div>
         <span class="shell-account" id="auth-account" hidden></span>
         <button class="theme-toggle" id="sign-out" type="button" hidden>Sign out</button>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">Dark theme</button>
@@ -239,5 +242,6 @@
     <div class="viewer-title" id="viewer-title"></div>
     <pre id="viewer"></pre>
   </aside>
+  <script id="initial-runs" type="application/json">$initial_runs_json</script>
 </body>
 </html>

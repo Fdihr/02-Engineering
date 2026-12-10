@@ -49,6 +49,69 @@ def _glob_sorted(directory: Path, pattern: str) -> list[Path]:
         return []
 
 
+def _extract_markdown_h1(path: Path) -> str:
+    try:
+        with open(_fs_path(path), "r", encoding="utf-8") as handle:
+            for idx, line in enumerate(handle):
+                if idx > 40:
+                    break
+                stripped = line.strip()
+                if stripped.startswith("# "):
+                    return stripped[2:].strip()
+    except OSError:
+        return ""
+    return ""
+
+
+def _extract_bluf(memo: dict[str, Any]) -> str:
+    raw = memo.get("bluf")
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+            elif isinstance(item, dict):
+                text = str(item.get("text") or "").strip()
+                if text:
+                    parts.append(text)
+            if len(" ".join(parts)) >= 360:
+                break
+        return " ".join(parts).strip()
+    return ""
+
+
+def _extract_lead_judgement(memo: dict[str, Any]) -> dict[str, str] | None:
+    raw = memo.get("keyJudgments") or memo.get("keyJudgements")
+    if not isinstance(raw, list) or not raw:
+        return None
+    first = raw[0]
+    if not isinstance(first, dict):
+        return None
+    stmt = first.get("statement")
+    text = str(
+        (stmt.get("text") if isinstance(stmt, dict) else stmt)
+        or first.get("text")
+        or first.get("judgementText")
+        or ""
+    ).strip()
+    if not text:
+        return None
+    conf = first.get("confidence")
+    level = str((conf.get("level") if isinstance(conf, dict) else conf) or "").strip().lower()
+    return {"text": text, "confidence": level}
+
+
+def _clean_string_list(raw: Any) -> list[str]:
+    val = _unwrap_value(raw)
+    if isinstance(val, list):
+        return [str(item).strip() for item in val if str(item or "").strip()]
+    if isinstance(val, str) and val.strip():
+        return [part.strip() for part in val.split(",") if part.strip()]
+    return []
+
+
 def _summarize_run_dir(run_dir: Path, *, active_runs: set[Path] | None = None) -> dict[str, Any]:
     """Read lightweight run summary metadata without scanning every file."""
     question = ""
@@ -56,27 +119,54 @@ def _summarize_run_dir(run_dir: Path, *, active_runs: set[Path] | None = None) -
     status = "draft"
     source_count = 0
     memo_id = ""
+    headline = ""
+    bluf = ""
+    lead_judgement: dict[str, str] | None = None
+    key_judgement_count = 0
+    deliverable_type = ""
+    audience = ""
+    geographies: list[str] = []
+    time_window: dict[str, str] | None = None
+    relevance = ""
+    relevance_headline = ""
+    published_at = ""
+    published_by = ""
+    memo_created_at = ""
+    limited_evidence = False
+    pipeline_stage = ""
+    pipeline_message = ""
+    has_memo = False
+    topic_fallback = ""
     try:
         rq_files = _glob_sorted(run_dir / "research-questions", "*/approved-research-question.json")
         if rq_files:
             rq = json.loads(Path(_fs_path(rq_files[-1])).read_text(encoding="utf-8"))
             q_val = _unwrap_value(rq.get("question")) or _unwrap_value(rq.get("researchThesis")) or ""
             question = str(q_val).strip()
+            if not geographies:
+                geographies = _clean_string_list(rq.get("geographies"))
             status = "approved"
         scope_files = _glob_sorted(run_dir / "memo-scopes", "*/*/approved-memo-scope.json")
         if scope_files:
             scope = json.loads(Path(_fs_path(scope_files[-1])).read_text(encoding="utf-8"))
-            raw_geos = _unwrap_value(scope.get("geographies"))
-            geos = ", ".join(str(g) for g in raw_geos) if isinstance(raw_geos, list) else str(raw_geos or "")
+            scope_geos = _clean_string_list(scope.get("geographies"))
+            if scope_geos:
+                geographies = scope_geos
+            geos = ", ".join(geographies)
             win = _unwrap_value(scope.get("timeWindow")) or {}
             if not isinstance(win, dict):
                 win = {}
             t_from = str(win.get("from") or win.get("start") or "")[:10]
             t_to = str(win.get("to") or win.get("end") or "")[:10]
+            if t_from or t_to:
+                time_window = {"from": t_from, "to": t_to}
             parts = [p for p in (geos, f"{t_from} → {t_to}" if t_from and t_to else "") if p]
             scope_summary = " · ".join(parts)
             if not question:
                 question = str(_unwrap_value(scope.get("researchThesis")) or "").strip()
+            topic_fallback = str(_unwrap_value(scope.get("threatTopic")) or "").strip()
+            deliverable_type = str(_unwrap_value(scope.get("requestedOutput")) or "").strip().lower()
+            audience = str(_unwrap_value(scope.get("audience")) or "").strip()
         source_count = len(_glob_sorted(run_dir / "assurance", "*/source-note-reviewed.json"))
         pipe_file = run_dir / "pipeline" / "status.json"
         if os.path.isfile(_fs_path(pipe_file)):
@@ -90,14 +180,20 @@ def _summarize_run_dir(run_dir: Path, *, active_runs: set[Path] | None = None) -
                 p_status = raw_state
             if p_status in ("running", "failed", "interrupted", "ready-for-review"):
                 status = p_status
+            pipeline_stage = str(pipe.get("currentStage") or pipe.get("stage") or pipe.get("phase") or "").strip()
+            pipeline_message = str(pipe.get("error") or pipe.get("message") or pipe.get("stageDetail") or "").strip()
             p_counts = pipe.get("counts") or {}
             assured = p_counts.get("sourcesAssured") or p_counts.get("assuredSources") or p_counts.get("assured")
             if isinstance(assured, int) and assured > source_count:
                 source_count = assured
         memo_files = _glob_sorted(run_dir / "memo", "*/memo.json")
+        memo: dict[str, Any] | None = None
+        memo_md_path: Path | None = None
         if memo_files:
-            memo = json.loads(Path(_fs_path(memo_files[-1])).read_text(encoding="utf-8"))
-            memo_id = str(memo.get("id") or "")
+            has_memo = True
+            memo_path = memo_files[-1]
+            memo = json.loads(Path(_fs_path(memo_path)).read_text(encoding="utf-8"))
+            memo_md_path = memo_path.parent / "memo.md"
             status = "ready-for-review"
         pub_files = [
             p for p in _glob_sorted(run_dir / "published", "*/*.json")
@@ -105,6 +201,58 @@ def _summarize_run_dir(run_dir: Path, *, active_runs: set[Path] | None = None) -
         ] or _glob_sorted(run_dir / "memo", "*/publication-record.json")
         if pub_files:
             status = "published"
+            pub = json.loads(Path(_fs_path(pub_files[-1])).read_text(encoding="utf-8"))
+            if isinstance(pub, dict):
+                published_at = str(pub.get("publishedAt") or pub.get("decidedAt") or pub.get("recordedAt") or "").strip()
+                published_by = str(pub.get("publishedBy") or pub.get("publisherId") or pub.get("decidedBy") or "").strip()
+                pub_aud = str(pub.get("audience") or "").strip()
+                if pub_aud:
+                    audience = pub_aud
+                if memo is None and isinstance(pub.get("memo"), dict):
+                    memo = pub["memo"]
+                    has_memo = True
+        if isinstance(memo, dict):
+            memo_id = str(memo.get("id") or "")
+            memo_created_at = str(memo.get("createdAt") or "").strip()
+            limited_evidence = bool(memo.get("limitedEvidence"))
+            bluf = _extract_bluf(memo)
+            lead_judgement = _extract_lead_judgement(memo)
+            raw_kj = memo.get("keyJudgments") or memo.get("keyJudgements")
+            if isinstance(raw_kj, list):
+                key_judgement_count = len(raw_kj)
+            ctx = memo.get("memoContext") if isinstance(memo.get("memoContext"), dict) else {}
+            ctx_title = str(ctx.get("title") or "").strip()
+            if ctx_title:
+                headline = ctx_title
+            if not audience:
+                audience = str(ctx.get("audience") or "").strip()
+            ctx_geos = _clean_string_list(ctx.get("geographies"))
+            if ctx_geos and not geographies:
+                geographies = ctx_geos
+            if not time_window:
+                c_from = str(ctx.get("windowFrom") or "")[:10]
+                c_to = str(ctx.get("windowTo") or "")[:10]
+                if c_from or c_to:
+                    time_window = {"from": c_from, "to": c_to}
+            if not question:
+                question = str(ctx.get("question") or "").strip()
+            org = memo.get("organizationalImplications") if isinstance(memo.get("organizationalImplications"), dict) else {}
+            relevance = str(org.get("overallRelevance") or "").strip().lower()
+            relevance_headline = str(org.get("headline") or "").strip()
+            sourcing = memo.get("sourcingSummary") if isinstance(memo.get("sourcingSummary"), dict) else {}
+            claim_sources = sourcing.get("claimBearingSourceCount")
+            if isinstance(claim_sources, int) and claim_sources > source_count:
+                source_count = claim_sources
+            if not deliverable_type:
+                deliverable_type = "memo"
+        if not headline and memo_md_path is not None and os.path.isfile(_fs_path(memo_md_path)):
+            headline = _extract_markdown_h1(memo_md_path)
+        if not headline:
+            headline = topic_fallback or question
+        if not scope_summary and (geographies or time_window):
+            geos_str = ", ".join(geographies)
+            w_str = f"{time_window['from']} → {time_window['to']}" if time_window and time_window.get("from") and time_window.get("to") else ""
+            scope_summary = " · ".join(p for p in (geos_str, w_str) if p)
     except (OSError, ValueError, TypeError):
         pass
     return {
@@ -113,6 +261,23 @@ def _summarize_run_dir(run_dir: Path, *, active_runs: set[Path] | None = None) -
         "status": status,
         "sourceCount": source_count,
         "memoId": memo_id,
+        "hasMemo": has_memo,
+        "headline": headline,
+        "bluf": bluf,
+        "leadJudgement": lead_judgement,
+        "keyJudgementCount": key_judgement_count,
+        "deliverableType": deliverable_type,
+        "audience": audience,
+        "geographies": geographies,
+        "timeWindow": time_window,
+        "relevance": relevance,
+        "relevanceHeadline": relevance_headline,
+        "publishedAt": published_at,
+        "publishedBy": published_by,
+        "memoCreatedAt": memo_created_at,
+        "limitedEvidence": limited_evidence,
+        "pipelineStage": pipeline_stage,
+        "pipelineMessage": pipeline_message,
     }
 
 
