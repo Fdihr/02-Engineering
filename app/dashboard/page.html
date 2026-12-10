@@ -39,6 +39,10 @@
         <label class="shell-field" for="analyst-id">Analyst
           <input class="shell-input" id="analyst-id" type="text" placeholder="Your ID" autocomplete="off" spellcheck="false">
         </label>
+        <label class="shell-check" id="test-mode-wrap" for="test-mode" title="Run analyses without a Seerist API key using simulated [TEST] source fixtures while executing all remaining pipeline steps">
+          <input id="test-mode" type="checkbox">
+          <span>Test</span>
+        </label>
         <span class="shell-account" id="auth-account" hidden></span>
         <button class="theme-toggle" id="sign-out" type="button" hidden>Sign out</button>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">Dark theme</button>

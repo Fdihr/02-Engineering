@@ -35,8 +35,12 @@ TypeScript command help, or the static interface concepts.
    Prefer an existing configured run directory over `runs\live` if one is
    documented for this workspace. Check the Python launcher first; use an
    available workspace virtual environment if appropriate. Do not assume
-   `python` resolves to an installed interpreter. If port 4317 is occupied,
-   use an available loopback port and preserve that exact URL.
+   `python` resolves to an installed interpreter. `dashboard.server`
+   automatically installs any missing `app\package.json` dependencies on
+   startup, and `.github\github-app.yml` also runs `npm --prefix app install`
+   on `session.create`; confirm `app\node_modules\@github\copilot-sdk` is
+   present so Copilot model loading works immediately. If port 4317 is
+   occupied, use an available loopback port and preserve that exact URL.
 
    Keep the server running for the user's browser using a detached process
    when supported, or a persistent visible terminal. Verify it responds and

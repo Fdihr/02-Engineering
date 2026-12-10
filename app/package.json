@@ -7,6 +7,7 @@
   },
   "main": "dist/index.js",
   "scripts": {
+    "bench": "py -3 -u -m dashboard.server runs/live --host 127.0.0.1 --port 4317",
     "build": "tsc -p tsconfig.json",
     "approve:scope": "node --import tsx src/commands/approve-memo-scope.ts",
     "approve:question": "node --import tsx src/commands/approve-research-question.ts",

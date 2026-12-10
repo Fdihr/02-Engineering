@@ -170,11 +170,12 @@ def start(
     now = _now_iso()
     status_path = _status_file(runs_root, run_id)
     existing = status(runs_root, run_id)
+    test_mode = bool(payload["testMode"]) if "testMode" in payload else bool((existing or {}).get("testMode"))
     prev_counts = {
         k: int(v) for k, v in ((existing or {}).get("counts") or {}).items()
         if k in EMPTY_COUNTS and isinstance(v, int)
     }
-    _write_status(status_path, {
+    initial_status: dict[str, Any] = {
         "schemaVersion": "pipeline-status-v1",
         "runId": run_id,
         "analystId": analyst,
@@ -182,17 +183,27 @@ def start(
         "updatedAt": now,
         "state": "running",
         "currentStage": "discovery",
-        "stageDetail": "Collecting leads and capturing sources…",
+        "stageDetail": (
+            "Preparing simulated [TEST] source packet (no Seerist API key required)…"
+            if test_mode
+            else "Collecting leads and capturing sources…"
+        ),
         "maxExternalArticles": budget,
         "counts": {**EMPTY_COUNTS, **prev_counts},
         "sources": (existing or {}).get("sources") or [],
-    })
+    }
+    if test_mode:
+        initial_status["testMode"] = True
+    _write_status(status_path, initial_status)
 
     def work() -> None:
         try:
+            cli_args = [run_id, analyst, str(budget)]
+            if test_mode:
+                cli_args.append("--test")
             step = command(
                 "pipeline:run",
-                [run_id, analyst, str(budget)],
+                cli_args,
                 timeout_sec=1800,
                 runs_root=runs_root,
             )
@@ -207,7 +218,7 @@ def start(
                 if current.get("state") != "failed" and current.get("status") != "failed":
                     err_text = (step.get("stderr") or step.get("stdout") or "Pipeline failed.").strip()
                     last_line = [ln.strip() for ln in err_text.splitlines() if ln.strip()][-1] if err_text else "Pipeline failed."
-                    _write_status(status_path, {
+                    failed_status: dict[str, Any] = {
                         **current,
                         "schemaVersion": "pipeline-status-v1",
                         "runId": run_id,
@@ -220,16 +231,26 @@ def start(
                         "maxExternalArticles": budget,
                         "counts": {**EMPTY_COUNTS, **(current.get("counts") if isinstance(current.get("counts"), dict) else {})},
                         "sources": current.get("sources") or [],
-                    })
+                    }
+                    if test_mode:
+                        failed_status["testMode"] = True
+                    _write_status(status_path, failed_status)
         finally:
             ACTIVE.discard(active_key)
             model_lock.release()
 
     threading.Thread(target=work, name=f"pipeline-{run_id}", daemon=True).start()
-    return 202, {
+    response_body: dict[str, Any] = {
         "ok": True,
         "runId": run_id,
         "status": "running",
         "maxExternalArticles": budget,
-        "message": "Automated research pipeline started.",
+        "message": (
+            "Automated research pipeline started in Test mode (simulated source fixtures)."
+            if test_mode
+            else "Automated research pipeline started."
+        ),
     }
+    if test_mode:
+        response_body["testMode"] = True
+    return 202, response_body
