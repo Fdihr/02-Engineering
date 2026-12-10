@@ -20,7 +20,7 @@ python -m unittest discover -s dashboard -p "test_*.py" -v
 
 The dashboard implements a **two-gate human operating model**:
 1. **Gate 1 (`#/new`)**: Draft a research plan from a thesis, adjust questions/queries or the external article budget (default `6`), and click **Approve plan & generate memo** (`approve-research-plan` with `runPipeline: true`).
-2. **Automated pipeline (`dashboard/pipeline_runner.py` → `npm run pipeline:run`)**: Runs collection, publisher retrieval, relevance screening, deterministic verbatim-quote assurance, synthesis, challenge adjudication, and memo writing in the background while `#/review` auto-polls live stage progress.
+2. **Automated pipeline (`dashboard/pipeline_runner.py` → `npm run pipeline:run`)**: Runs collection, publisher retrieval, relevance screening, deterministic verbatim-quote assurance, synthesis, challenge adjudication, and memo writing in the background while `#/review` auto-polls live stage progress. Checking **Test** in the top bar (`testMode: true` / `--test`) substitutes clearly labeled `[TEST]` simulated Seerist and publisher source fixtures so every downstream Copilot and deterministic verification stage can run without a configured `SEERIST_API_KEY`.
 3. **Gate 2 (`#/review`)**: Read the completed executive memo, click any statement or `[N Publisher]` pill to inspect exact verbatim quotes and open original external URLs, optionally request an editorial revision, and click **Publish memo** (`approve-and-publish`) in one click without mid-run human gates or quote-sampling quizzes.
 
 After a key-judgement record is bound to the same Challenge and adjudication
@@ -177,7 +177,7 @@ Settings can store Seerist credentials, Microsoft Entra tenant/application IDs, 
 
 ## Local Copilot and model settings
 
-Install the app dependencies with `npm install`. The pinned `@github/copilot-sdk` includes a platform runtime; a separate CLI executable on PATH is not needed to run it. The article parser requires Node.js 22.22.2+ in the 22 line, 24.15.0+ in the 24 line, or 26+. The runtime uses the PC's existing Copilot sign-in and subscription; if it reports an authentication error, sign in through GitHub Copilot CLI locally, then use **Settings → Refresh models**. No API key is stored in this app.
+App dependencies (`npm install` in `app/`) are installed automatically on Copilot app `session.create` (`.github/github-app.yml`) and verified on `dashboard.server` startup (`ensure_app_dependencies`). The pinned `@github/copilot-sdk` includes a platform runtime; a separate CLI executable on PATH is not needed to run it. The article parser requires Node.js 22.22.2+ in the 22 line, 24.15.0+ in the 24 line, or 26+. The runtime uses the PC's existing Copilot sign-in and subscription; if it reports an authentication error, sign in through GitHub Copilot CLI locally, then use **Settings → Refresh models**. No API key is stored in this app.
 
 Choose **Settings → Workflow models → Default Copilot model**. The workflow map shows the seven implemented AI stages in order, interleaved with read-only human decisions and deterministic steps. Each AI stage can **Use default model** or have an explicit Copilot model override: research-question drafting, relevance, extraction, Build, Challenge, key judgements and memo writing. The model shown on an AI execution task is its saved, effective model, not an unsaved Settings selection.
 

@@ -38,6 +38,10 @@
         <label class="shell-field" id="shell-analyst-wrap" for="analyst-id">Analyst
           <input class="shell-input" id="analyst-id" type="text" placeholder="Your ID" autocomplete="off" spellcheck="false">
         </label>
+        <label class="shell-check" id="test-mode-wrap" for="test-mode" data-analyst-only="1" title="Run analyses without a Seerist API key using simulated [TEST] source fixtures while executing all remaining pipeline steps">
+          <input id="test-mode" type="checkbox">
+          <span>Test</span>
+        </label>
         <div class="role-switch" id="access-role-switch" role="group" aria-label="Access view">
           <button type="button" class="role-switch-btn" id="role-btn-analyst" data-role="analyst" aria-pressed="true">Analyst</button>
           <button type="button" class="role-switch-btn" id="role-btn-stakeholder" data-role="stakeholder" aria-pressed="false">Stakeholder</button>

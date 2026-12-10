@@ -1025,6 +1025,202 @@ C.panes.settings();
             self.assertEqual(done["status"], "ready-for-review")
             self.assertEqual(done["stage"], "completed")
 
+    def test_ensure_app_dependencies_skips_when_complete_and_installs_missing_packages(self):
+        from dashboard.server import ensure_app_dependencies
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            app_dir = Path(tmp_root)
+            (app_dir / "package.json").write_text(json.dumps({
+                "dependencies": {"@github/copilot-sdk": "1.0.28"},
+                "devDependencies": {"tsx": "^4.23.12"},
+            }), encoding="utf-8")
+            tsx_pkg = app_dir / "node_modules" / "tsx" / "package.json"
+            tsx_pkg.parent.mkdir(parents=True, exist_ok=True)
+            tsx_pkg.write_text("{}", encoding="utf-8")
+
+            def fake_install(cmd, **kwargs):
+                sdk_pkg = app_dir / "node_modules" / "@github" / "copilot-sdk" / "package.json"
+                sdk_pkg.parent.mkdir(parents=True, exist_ok=True)
+                sdk_pkg.write_text("{}", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, "installed", "")
+
+            with patch("dashboard.server.subprocess.run", side_effect=fake_install) as runner:
+                self.assertTrue(ensure_app_dependencies(app_dir))
+                self.assertEqual(runner.call_count, 1)
+                self.assertEqual(runner.call_args.args[0][1:], ["install", "--no-audit", "--no-fund"])
+                # Second call finds all declared packages installed and runs no subprocess
+                self.assertFalse(ensure_app_dependencies(app_dir))
+                self.assertEqual(runner.call_count, 1)
+
+            # Failing npm install raises RuntimeError when package remains missing
+            (app_dir / "node_modules" / "@github" / "copilot-sdk" / "package.json").unlink()
+            with patch(
+                "dashboard.server.subprocess.run",
+                return_value=subprocess.CompletedProcess(["npm"], 1, "", "network failure"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "network failure"):
+                    ensure_app_dependencies(app_dir)
+
+    def test_test_mode_passes_test_flag_to_pipeline_and_preserves_across_resume(self):
+        import threading
+        from dashboard import pipeline_runner
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            runs_root = Path(tmp_root) / "runs"
+            target_dir = runs_root / "test-run"
+            target_dir.mkdir(parents=True)
+
+            spawned_calls = []
+
+            class SyncThread:
+                def __init__(self, target=None, args=(), **kwargs):
+                    self._target = target
+                    self._args = args
+
+                def start(self):
+                    self._target(*self._args)
+
+            def fake_cmd(script, args, **kwargs):
+                spawned_calls.append((script, list(args)))
+                return {"ok": True, "exitCode": 0, "stdout": "Status: memo-review\n", "stderr": ""}
+
+            lock = threading.Lock()
+            with patch("dashboard.pipeline_runner.threading.Thread", SyncThread):
+                code, body = pipeline_runner.start(
+                    runs_root,
+                    {"runId": "test-run", "reviewerId": "FDIHR", "maxExternalArticles": 4, "testMode": True},
+                    fake_cmd,
+                    lock,
+                )
+                self.assertIn(code, (200, 202))
+                self.assertTrue(body["testMode"])
+                self.assertEqual(spawned_calls[-1], ("pipeline:run", ["test-run", "FDIHR", "4", "--test"]))
+
+                # Resume without explicit testMode key preserves testMode=True from status.json
+                status_file = target_dir / "pipeline" / "status.json"
+                persisted = json.loads(status_file.read_text(encoding="utf-8"))
+                self.assertTrue(persisted["testMode"])
+                code2, body2 = pipeline_runner.start(
+                    runs_root,
+                    {"runId": "test-run", "reviewerId": "FDIHR", "maxExternalArticles": 4},
+                    fake_cmd,
+                    lock,
+                )
+                self.assertIn(code2, (200, 202))
+                self.assertTrue(body2["testMode"])
+                self.assertEqual(spawned_calls[-1], ("pipeline:run", ["test-run", "FDIHR", "4", "--test"]))
+
+            with patch("dashboard.server.pipeline_runner.start", return_value=(202, {"ok": True, "pipeline": {"status": "running", "testMode": True}})) as start_mock:
+                code3, res3 = _handle_analyst_action(runs_root, target_dir, {
+                    "action": "run-pipeline",
+                    "runId": "test-run",
+                    "reviewerId": "FDIHR",
+                    "maxExternalArticles": 5,
+                    "testMode": True,
+                })
+                self.assertEqual(code3, 202, res3)
+                self.assertEqual(start_mock.call_args.args[1]["testMode"], True)
+
+    def test_source_inspector_endpoint_returns_captured_text_relevance_and_quotes(self):
+        import hashlib
+
+        url = "https://www.reuters.com/world/test-fixture-inspector-01"
+        article_id = "article-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+
+        req_dir = self.run_dir / "requirements" / "req-01"
+        req_dir.mkdir(parents=True, exist_ok=True)
+        (req_dir / "approved-requirements.json").write_text(json.dumps({
+            "requirements": [
+                {"irId": "ir-01", "text": "What operational disruptions were reported?"},
+            ]
+        }), encoding="utf-8")
+
+        disc_dir = self.run_dir / "discoveries" / "dp-01"
+        disc_dir.mkdir(parents=True, exist_ok=True)
+        (disc_dir / "discovery-results.json").write_text(json.dumps({
+            "testMode": True,
+            "candidates": [{
+                "providerItemId": "lead-ext-01",
+                "title": "[TEST] Wire dispatch on Polish grid monitoring",
+                "sourceType": "news",
+                "score": 8,
+                "tier": 3,
+                "tierLabel": "Tier 3 · Wire & international news",
+                "matchedTerms": ["Poland", "grid"],
+                "sourceUrl": url,
+                "providerTimestamp": "2025-12-18T10:00:00Z",
+                "rawArtifactRefs": [],
+            }]
+        }), encoding="utf-8")
+
+        cap_dir = self.run_dir / "article-captures" / article_id
+        cap_dir.mkdir(parents=True, exist_ok=True)
+        (cap_dir / "article-capture.json").write_text(json.dumps({
+            "schemaVersion": "local-article-capture-v1",
+            "id": article_id,
+            "title": "[TEST] Wire dispatch on Polish grid monitoring",
+            "publishedAt": "2025-12-18T10:00:00Z",
+            "cleanText": "Grid operators in southern Poland reported heightened SCADA monitoring on 18 December 2025.\n\nNo cascading outage occurred.",
+            "response": {"finalUrl": url, "status": 200},
+        }), encoding="utf-8")
+
+        rel_dir = self.run_dir / "sources" / article_id / "doc-01" / "question-relevance" / "req-01" / "assessments" / "ass-01"
+        rel_dir.mkdir(parents=True, exist_ok=True)
+        (rel_dir / "question-relevance-assessment.json").write_text(json.dumps({
+            "verdict": "relevant",
+            "rationale": "Directly covers Polish grid monitoring in December 2025.",
+            "assessedAt": "2025-12-19T12:00:00Z",
+            "modelInvocation": {"model": "claude-haiku-5.5"},
+            "support": [{
+                "anchor": {"quote": "Grid operators in southern Poland reported heightened SCADA monitoring on 18 December 2025."},
+                "relationToQuestion": "Establishes reported December 2025 activity.",
+            }],
+            "limitations": ["Operator-reported timeline only."],
+        }), encoding="utf-8")
+
+        adm_dir = self.run_dir / "article-admissions" / article_id
+        adm_dir.mkdir(parents=True, exist_ok=True)
+        (adm_dir / "approved-evidence-snapshot.json").write_text(json.dumps({
+            "id": "snap-inspector-01",
+        }), encoding="utf-8")
+
+        assure_dir = self.run_dir / "assurance" / "snap-inspector-01"
+        assure_dir.mkdir(parents=True, exist_ok=True)
+        (assure_dir / "source-note-reviewed.json").write_text(json.dumps({
+            "inScopeObservations": [{
+                "observationId": "obs-01",
+                "quote": "Grid operators in southern Poland reported heightened SCADA monitoring on 18 December 2025.",
+                "text": "Southern Poland grid operators heightened SCADA monitoring on 18 December 2025.",
+                "claimKind": "event",
+                "attribution": {"kind": "attributed", "attributedTo": "Grid operators"},
+                "irIds": ["ir-01"],
+            }],
+            "outOfIrObservations": [],
+        }), encoding="utf-8")
+
+        # Lookup by lead ID + URL resolves the captured article, relevance rationale, and assured quotes
+        with urlopen(self.base + "/api/source?" + urlencode({"id": "lead-ext-01", "url": url})) as response:
+            self.assertEqual(response.status, 200)
+            payload = json.loads(response.read().decode("utf-8"))
+        self.assertEqual(payload["status"], "assured")
+        self.assertTrue(payload["testMode"])
+        self.assertTrue(payload["isSimulatedUrl"])
+        self.assertEqual(payload["publisher"], "www.reuters.com")
+        self.assertIn("heightened SCADA monitoring", payload["capture"]["text"])
+        self.assertEqual(payload["relevance"]["verdict"], "relevant")
+        self.assertEqual(payload["relevance"]["model"], "claude-haiku-5.5")
+        self.assertEqual(payload["assurance"]["observationCount"], 1)
+        self.assertEqual(
+            payload["assurance"]["observations"][0]["irQuestions"][0]["text"],
+            "What operational disruptions were reported?",
+        )
+
+        # Unknown / traversal IDs return 404 cleanly
+        missing_url = self.base + "/api/source?" + urlencode({"id": "../escape"})
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(missing_url)
+        self.assertEqual(ctx.exception.code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

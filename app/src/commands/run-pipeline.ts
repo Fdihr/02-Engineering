@@ -129,6 +129,7 @@ export type PipelineStatus = {
   currentStage: PipelineStageName;
   stageDetail: string;
   maxExternalArticles: number;
+  testMode?: boolean;
   counts: {
     discoveredCandidates: number;
     seeristAnalysisFound: number;
@@ -156,6 +157,7 @@ export type PipelineEffects = {
 export type RunPipelineOptions = {
   analystId: string;
   maxExternalArticles?: number;
+  testMode?: boolean;
   effects?: PipelineEffects;
 };
 
@@ -360,11 +362,370 @@ const closeAnyOpenExceptions = async (root: string, runId: string): Promise<void
   }
 };
 
+type SimulatedFixturePacket = {
+  schemaVersion: "pipeline-test-fixtures-v1";
+  runId: string;
+  createdAt: string;
+  seeristItem: {
+    id: string;
+    timestamp: string;
+    title: string;
+    summary: string;
+    body: string;
+  };
+  externalItems: Array<{
+    id: string;
+    url: string;
+    timestamp: string;
+    title: string;
+    summary: string;
+    html: string;
+  }>;
+};
+
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const withTestPrefix = (title: string): string => {
+  const trimmed = title.trim();
+  return /^\[TEST\]/i.test(trimmed) ? trimmed : `[TEST] ${trimmed}`;
+};
+
+const pickInWindowTimestamps = (fromIso: string, toIso: string): [string, string, string] => {
+  const fromMs = Date.parse(fromIso);
+  const rawToMs = Date.parse(toIso);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(rawToMs) || rawToMs <= fromMs) {
+    const base = Date.now() - 3_600_000;
+    return [
+      new Date(base + 600_000).toISOString(),
+      new Date(base + 1_200_000).toISOString(),
+      new Date(base + 1_800_000).toISOString()
+    ];
+  }
+  const nowMs = Date.now();
+  const upperBound = nowMs > fromMs + 10_000 ? Math.min(rawToMs, nowMs) : rawToMs;
+  const span = Math.max(1, upperBound - fromMs);
+  const clamp = (ms: number): string => new Date(Math.min(rawToMs, Math.max(fromMs, ms))).toISOString();
+  return [
+    clamp(fromMs + Math.floor(span * 0.35)),
+    clamp(fromMs + Math.floor(span * 0.6)),
+    clamp(fromMs + Math.floor(span * 0.82))
+  ];
+};
+
+const buildArticleHtml = (title: string, publishedAt: string, paragraphs: string[]): string => {
+  const safeTitle = escapeHtml(withTestPrefix(title));
+  const bodyParagraphs = paragraphs
+    .map((p) => p.trim())
+    .filter(Boolean);
+  while (bodyParagraphs.join(" ").length < 720) {
+    bodyParagraphs.push(
+      "Additional regional monitoring notes indicate that authorities and sector operators continue reviewing telemetry, supplier continuity, and cross-border infrastructure dependencies while formal investigation findings remain pending."
+    );
+  }
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head>',
+    '<meta charset="utf-8" />',
+    '<meta name="cti-test-fixture" content="simulated" />',
+    `<title>${safeTitle}</title>`,
+    `<meta property="article:published_time" content="${escapeHtml(publishedAt)}" />`,
+    "</head><body><article>",
+    `<h1>${safeTitle}</h1>`,
+    ...bodyParagraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
+    "</article></body></html>"
+  ].join("\n");
+};
+
+const loadDiscoveryPlanTerms = async (root: string, runId: string): Promise<string[]> => {
+  const proposalsDir = resolve(root, runId, "proposals");
+  if (!(await exists(proposalsDir))) return [];
+  const files = (await readdir(longPath(proposalsDir)))
+    .filter((name) => name.endsWith(".json") && (name.includes("-dp-") || name === "discovery-plan.json"))
+    .sort();
+  const latest = files.at(-1);
+  if (!latest) return [];
+  try {
+    const parsed = (await loadJsonArtifact(resolve(proposalsDir, latest))).value;
+    if (isRecord(parsed) && Array.isArray(parsed.rankingTerms)) {
+      return parsed.rankingTerms.filter((t): t is string => typeof t === "string" && Boolean(t.trim()));
+    }
+  } catch {
+    // Ignore malformed plan here; ensureDiscoveryResults validates the plan strictly.
+  }
+  return [];
+};
+
+const prepareSimulatedTestEffects = async (input: {
+  root: string;
+  runId: string;
+  question: ApprovedResearchQuestion;
+  requirementsPath: string;
+  fixtureModel: string;
+  runModel: typeof runLocalCopilot;
+  baseEffects: PipelineEffects;
+}): Promise<PipelineEffects> => {
+  const fixturePath = resolve(input.root, input.runId, "pipeline", "test-fixtures.json");
+  let packet: SimulatedFixturePacket | undefined;
+
+  if (await exists(fixturePath)) {
+    try {
+      const loaded = (await loadJsonArtifact(fixturePath)).value;
+      if (isRecord(loaded) && loaded.schemaVersion === "pipeline-test-fixtures-v1") {
+        packet = loaded as SimulatedFixturePacket;
+      }
+    } catch {
+      packet = undefined;
+    }
+  }
+
+  if (!packet) {
+    const reqArtifact = await loadRunArtifact(input.root, input.requirementsPath, "Approved requirements");
+    const reqValid = validateApprovedRequirements(reqArtifact.value);
+    const irTexts = reqValid.ok
+      ? reqValid.value.requirements.map((r) => `${r.irId}: ${r.text}`)
+      : [input.question.question];
+    const rankingTerms = await loadDiscoveryPlanTerms(input.root, input.runId);
+    const geoLabel = input.question.geographies.join(", ") || "target region";
+    const termSuffix = rankingTerms.length > 0 ? ` Key terms: ${rankingTerms.slice(0, 12).join(", ")}.` : "";
+    const [t1, t2, t3] = pickInWindowTimestamps(
+      input.question.timeWindow.from,
+      input.question.timeWindow.to
+    );
+
+    const slug = sha256Text(`${input.runId}:${input.question.id}`).slice(0, 10);
+    const reutersUrl = `https://www.reuters.com/world/test-fixture-${slug}-dispatch-01`;
+    const dwUrl = `https://www.dw.com/en/test-fixture-${slug}-analysis-02`;
+
+    let seeristTitle = `Analytical assessment for ${geoLabel}`;
+    let seeristParagraphs = [
+      `Regional intelligence assessment examining the central question: ${input.question.question}`,
+      ...irTexts.map(
+        (ir, idx) =>
+          `Field and regulatory reporting (${idx + 1}) across ${geoLabel} recorded heightened readiness advisories, protective inspections, and operator incident logs directly addressing ${ir}`
+      ),
+      `Analytical caveat: While operator advisories and preliminary disruption indicators are corroborated across independent reporting in ${geoLabel}, definitive actor attribution and confirmed destructive operational impact remain under investigation during the ${input.question.timeWindow.from.slice(0, 10)} to ${input.question.timeWindow.to.slice(0, 10)} assessment window.`
+    ];
+
+    let reutersTitle = `Authorities and operators in ${geoLabel} report heightened monitoring posture`;
+    let reutersParagraphs = [
+      `Officials and infrastructure operators across ${geoLabel} reported heightened protective monitoring, incident response reviews, and contingency coordination addressing ${input.question.researchThesis || input.question.question}`,
+      ...irTexts.slice(0, Math.max(1, Math.ceil(irTexts.length / 2))).map(
+        (ir) =>
+          `Official statements and operator disclosures indicate that national coordination bodies issued operational guidance and resilience checks linked to ${ir}, citing elevated threat indicators across critical infrastructure in ${geoLabel}.`
+      ),
+      `Officials stated that no widespread cascading service outage had been independently confirmed as of ${t2.slice(0, 10)}, noting that technical forensics remain ongoing.`
+    ];
+
+    let dwTitle = `Sector resilience and attribution review across ${geoLabel}`;
+    let dwParagraphs = [
+      `Independent specialist reporting in ${geoLabel} reviewed operational exposure, sector dependencies, and competing technical explanations surrounding ${input.question.question}`,
+      ...irTexts.slice(Math.floor(irTexts.length / 2)).map(
+        (ir) =>
+          `Sector specialists observed that operator advisories and continuity reviews in ${geoLabel} specifically address ${ir}, while cautioning that localized anomalies may also reflect maintenance activity or configuration faults.`
+      ),
+      `Competing hypothesis note: Specialists emphasized that observed anomalies and heightened readiness in ${geoLabel} could reflect configuration errors or precautionary exercises rather than confirmed hostile cyber execution, requiring continued indicator monitoring.`
+    ];
+
+    if (!input.baseEffects.fetchSeerist && !input.baseEffects.fetchArticle) {
+      try {
+        const rawCall = await input.runModel({
+          action: "generate",
+          model: input.fixtureModel,
+          prompt: {
+            system: [
+              "You draft realistic intelligence and news source fixtures for an offline CTI workbench test harness.",
+              "The test harness automatically labels every title, URL, and provenance record with [TEST] metadata.",
+              "Write realistic, concrete analytical and wire-style reporting paragraphs that directly address the research question, named geographies, and dates within the approved time window.",
+              "IMPORTANT: Do NOT write meta-disclaimers such as 'SIMULATED TEST FIXTURE', 'fictional operator', or 'do not treat as real reporting' inside the paragraph prose itself, because downstream relevance-screening and quote-extraction stages evaluate the prose literally against the research question.",
+              "Return ONLY valid JSON with no markdown fences."
+            ].join("\n"),
+            user: [
+              `Central research question: ${input.question.question}`,
+              `Thesis: ${input.question.researchThesis || input.question.question}`,
+              `Geographies: ${geoLabel}`,
+              `Time window: ${input.question.timeWindow.from.slice(0, 10)} to ${input.question.timeWindow.to.slice(0, 10)}`,
+              "Approved research questions (information requirements):",
+              ...irTexts.map((line) => `- ${line}`),
+              "",
+              "Create 3 distinct, realistic source articles published within the time window above that directly address ALL approved research questions for the named geographies, including corroborated operational details AND at least one explicit caveat, attribution gap, or competing explanation:",
+              "1. seeristAnalysis: Control Risks / Seerist-style analytical brief (3-4 paragraphs, >= 150 words total).",
+              "2. reutersArticle: wire dispatch with official statements & operator posture (3-4 paragraphs, >= 160 words total).",
+              "3. specialistArticle: regional/sector specialist report covering remaining requirements & a competing explanation or attribution gap (3-4 paragraphs, >= 160 words total).",
+              "",
+              'Return ONLY JSON: {"seeristAnalysis":{"title":"...","paragraphs":["...","...","..."]},"reutersArticle":{"title":"...","paragraphs":["...","...","..."]},"specialistArticle":{"title":"...","paragraphs":["...","...","..."]}}'
+            ].join("\n")
+          }
+        });
+        if (isRecord(rawCall) && typeof rawCall.content === "string") {
+          const parsed = parseJsonObject(rawCall.content);
+          const pickSource = (val: unknown): { title: string; paragraphs: string[] } | undefined => {
+            if (!isRecord(val) || typeof val.title !== "string" || !Array.isArray(val.paragraphs)) return undefined;
+            const paras = val.paragraphs
+              .filter((p): p is string => typeof p === "string" && p.trim().length >= 40)
+              .map((p) => p.trim());
+            return val.title.trim() && paras.length >= 2 ? { title: val.title.trim(), paragraphs: paras } : undefined;
+          };
+          const s1 = pickSource(parsed.seeristAnalysis);
+          const s2 = pickSource(parsed.reutersArticle);
+          const s3 = pickSource(parsed.specialistArticle);
+          if (s1) {
+            seeristTitle = s1.title;
+            seeristParagraphs = s1.paragraphs;
+          }
+          if (s2) {
+            reutersTitle = s2.title;
+            reutersParagraphs = s2.paragraphs;
+          }
+          if (s3) {
+            dwTitle = s3.title;
+            dwParagraphs = s3.paragraphs;
+          }
+        }
+      } catch {
+        // Keep deterministic baseline fixtures when model call is unavailable or mocked for stage-only tests.
+      }
+    }
+
+    packet = {
+      schemaVersion: "pipeline-test-fixtures-v1",
+      runId: input.runId,
+      createdAt: new Date().toISOString(),
+      seeristItem: {
+        id: "test-seerist-ana-01",
+        timestamp: t3,
+        title: withTestPrefix(seeristTitle),
+        summary: `[TEST] Simulated Seerist analytical brief for ${geoLabel}.${termSuffix}`,
+        body: seeristParagraphs.join("\n\n")
+      },
+      externalItems: [
+        {
+          id: "test-seerist-news-01",
+          url: reutersUrl,
+          timestamp: t2,
+          title: withTestPrefix(reutersTitle),
+          summary: `[TEST] Simulated wire dispatch for ${geoLabel}.${termSuffix}`,
+          html: buildArticleHtml(reutersTitle, t2, reutersParagraphs)
+        },
+        {
+          id: "test-seerist-news-02",
+          url: dwUrl,
+          timestamp: t1,
+          title: withTestPrefix(dwTitle),
+          summary: `[TEST] Simulated specialist report for ${geoLabel}.${termSuffix}`,
+          html: buildArticleHtml(dwTitle, t1, dwParagraphs)
+        }
+      ]
+    };
+    await writeJsonAtomic(fixturePath, packet);
+  }
+
+  const capturedPacket = packet;
+  const htmlByUrl = new Map(
+    capturedPacket.externalItems.map((item) => [item.url.toLowerCase(), item.html])
+  );
+  let primaryPageServed = false;
+
+  const simulatedFetchSeerist: typeof fetch = async (requestInput) => {
+    const rawUrl =
+      typeof requestInput === "string"
+        ? requestInput
+        : requestInput instanceof URL
+          ? requestInput.href
+          : requestInput.url;
+    const parsedUrl = new URL(rawUrl);
+    const pageSize = Number.parseInt(parsedUrl.searchParams.get("pageSize") ?? "50", 10) || 50;
+
+    if (!parsedUrl.pathname.endsWith("/v1/wod") || primaryPageServed) {
+      return Response.json({
+        type: "FeatureCollection",
+        metadata: { total: 0, pageSize },
+        features: []
+      });
+    }
+    primaryPageServed = true;
+    const features = [
+      {
+        type: "Feature",
+        properties: {
+          id: capturedPacket.seeristItem.id,
+          source: "analysis",
+          "@timestamp": capturedPacket.seeristItem.timestamp,
+          title: capturedPacket.seeristItem.title,
+          summary: capturedPacket.seeristItem.summary,
+          body: capturedPacket.seeristItem.body
+        }
+      },
+      ...capturedPacket.externalItems.map((item) => ({
+        type: "Feature",
+        properties: {
+          id: item.id,
+          source: "news",
+          "@timestamp": item.timestamp,
+          title: item.title,
+          summary: item.summary,
+          link: item.url
+        }
+      }))
+    ];
+    return Response.json({
+      type: "FeatureCollection",
+      metadata: { total: features.length, pageSize },
+      features
+    });
+  };
+
+  const simulatedFetchArticle = async (url: string, requestedAt: string) => {
+    const receivedAt = new Date(Math.max(Date.now(), Date.parse(requestedAt) + 5)).toISOString();
+    const html = htmlByUrl.get(url.trim().toLowerCase());
+    if (!html) {
+      return {
+        raw: Buffer.from("<html><body>Not in simulated test fixture set</body></html>", "utf8"),
+        response: {
+          requestedAt,
+          receivedAt,
+          finalUrl: url,
+          redirects: [],
+          httpStatus: 404,
+          mediaType: "text/html; charset=utf-8",
+          etag: null,
+          lastModified: null
+        }
+      };
+    }
+    return {
+      raw: Buffer.from(html, "utf8"),
+      response: {
+        requestedAt,
+        receivedAt,
+        finalUrl: url,
+        redirects: [],
+        httpStatus: 200,
+        mediaType: "text/html; charset=utf-8",
+        etag: null,
+        lastModified: null
+      }
+    };
+  };
+
+  return {
+    ...input.baseEffects,
+    seeristApiKey: input.baseEffects.seeristApiKey ?? "test-mode-simulated-fixture",
+    fetchSeerist: input.baseEffects.fetchSeerist ?? simulatedFetchSeerist,
+    fetchArticle: input.baseEffects.fetchArticle ?? simulatedFetchArticle
+  };
+};
+
 const ensureDiscoveryResults = async (
   root: string,
   runId: string,
   questionPath: string,
-  effects: PipelineEffects
+  effects: PipelineEffects,
+  testMode = false
 ): Promise<{ resultsPath: string; requestPath: string; results: Record<string, unknown> }> => {
   const discoveriesDir = resolve(root, runId, "discoveries");
   for (const planId of await listSubdirs(discoveriesDir)) {
@@ -652,6 +1013,7 @@ const ensureDiscoveryResults = async (
     startedAt,
     completedAt,
     apiCalls,
+    ...(testMode ? { testMode: true } : {}),
     pages: pageManifests,
     paginationAssessments,
     tierPolicy: {
@@ -896,6 +1258,7 @@ const processSeeristAnalysisCandidate = async (input: {
   question: ApprovedResearchQuestion;
   relevanceModel: string;
   runModel: typeof runLocalCopilot;
+  testMode?: boolean;
 }): Promise<{ status: PipelineSourceRow["status"]; snapshotPath?: string; detail?: string }> => {
   const itemId = pathSafeId(input.candidate.providerItemId);
   if (!itemId) return { status: "fetch-skipped", detail: "Unsafe provider item ID" };
@@ -924,13 +1287,19 @@ const processSeeristAnalysisCandidate = async (input: {
   const endpoint =
     input.candidate.endpoint ??
     (manifest && typeof manifest.endpoint === "string" ? manifest.endpoint : "/v1/wod");
-  const sourceLimitations =
+  const baseLimitations =
     input.candidate.sourceType === "breaking-event"
       ? [
           ...NATIVE_SOURCE_LIMITATIONS,
           `Seerist breaking-event report (status: ${input.candidate.breakingStatus ?? "unspecified"}); early-warning reporting subject to revision.`
         ]
       : NATIVE_SOURCE_LIMITATIONS;
+  const sourceLimitations = input.testMode
+    ? [
+        ...baseLimitations,
+        "TEST MODE: Simulated Seerist fixture generated locally without a live Seerist API key; not real-world reporting."
+      ]
+    : baseLimitations;
 
   const intakeDir = resolve(input.root, input.runId, "provider-intakes", operationId, itemId);
   await ensureDirectory(intakeDir);
@@ -1495,9 +1864,11 @@ export const runPipeline = async (
     throw new Error("Run ID and analyst ID must be path-safe identifiers.");
   }
   const maxExternalArticles = Math.max(1, Math.min(20, Math.trunc(options.maxExternalArticles ?? 6)));
-  const effects = options.effects ?? {};
-  const runModel = effects.runModel ?? runLocalCopilot;
-  const startedAt = new Date().toISOString();
+  const baseEffects = options.effects ?? {};
+  const runModel = baseEffects.runModel ?? runLocalCopilot;
+  const priorStatus = await readPipelineStatus(root, runId);
+  const testMode = options.testMode ?? priorStatus?.testMode ?? false;
+  const startedAt = priorStatus?.startedAt ?? new Date().toISOString();
 
   const status: PipelineStatus = {
     schemaVersion: "pipeline-status-v1",
@@ -1505,10 +1876,13 @@ export const runPipeline = async (
     pid: process.pid,
     state: "running",
     startedAt,
-    updatedAt: startedAt,
+    updatedAt: new Date().toISOString(),
     currentStage: "discovery",
-    stageDetail: "Verifying model catalog and approved research plan...",
+    stageDetail: testMode
+      ? "Verifying model catalog and preparing Test mode fixtures..."
+      : "Verifying model catalog and approved research plan...",
     maxExternalArticles,
+    ...(testMode ? { testMode: true } : {}),
     counts: {
       discoveredCandidates: 0,
       seeristAnalysisFound: 0,
@@ -1561,11 +1935,31 @@ export const runPipeline = async (
     const requirementsPath = reqPaths[0]!;
     const question = await loadRssQuestion(root, questionPath, new Date().toISOString());
 
+    const effects = testMode
+      ? await (async () => {
+          await persistStatus({
+            currentStage: "discovery",
+            stageDetail: "Generating simulated [TEST] source packet (no Seerist API key required)..."
+          });
+          return prepareSimulatedTestEffects({
+            root,
+            runId,
+            question,
+            requirementsPath,
+            fixtureModel: models["memo-writer"] ?? models.relevance!,
+            runModel,
+            baseEffects
+          });
+        })()
+      : baseEffects;
+
     await persistStatus({
       currentStage: "discovery",
-      stageDetail: "Running Seerist discovery queries against approved scope..."
+      stageDetail: testMode
+        ? "Running simulated [TEST] discovery against approved scope..."
+        : "Running Seerist discovery queries against approved scope..."
     });
-    const discovery = await ensureDiscoveryResults(root, runId, questionPath, effects);
+    const discovery = await ensureDiscoveryResults(root, runId, questionPath, effects, testMode);
     const candidates = Array.isArray(discovery.results.candidates)
       ? (discovery.results.candidates as SeeristDiscoveryCandidate[])
       : [];
@@ -1612,7 +2006,8 @@ export const runPipeline = async (
         pageManifests,
         question,
         relevanceModel: models.relevance!,
-        runModel
+        runModel,
+        testMode
       });
       if (outcome.status !== "fetch-skipped") status.counts.sourcesScreened += 1;
       if (outcome.status === "admitted" && outcome.snapshotPath) {
@@ -2021,15 +2416,19 @@ export const runPipeline = async (
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [runId, analystId, maxExternalRaw, ...extra] = process.argv.slice(2);
+  const rawArgs = process.argv.slice(2);
+  const testMode = rawArgs.includes("--test");
+  const positional = rawArgs.filter((arg) => arg !== "--test");
+  const [runId, analystId, maxExternalRaw, ...extra] = positional;
   if (!runId || !analystId || extra.length > 0) {
-    console.error("Usage: npm run pipeline:run -- <run-id> <analyst-id> [max-external-articles]");
+    console.error("Usage: npm run pipeline:run -- <run-id> <analyst-id> [max-external-articles] [--test]");
     process.exitCode = 1;
   } else {
     const maxExternalArticles = maxExternalRaw ? Number.parseInt(maxExternalRaw, 10) : 6;
     await runPipeline(assuranceRunRoot(), runId, {
       analystId,
-      maxExternalArticles: Number.isFinite(maxExternalArticles) ? maxExternalArticles : 6
+      maxExternalArticles: Number.isFinite(maxExternalArticles) ? maxExternalArticles : 6,
+      ...(testMode ? { testMode: true } : {})
     })
       .then((finalStatus) => {
         console.log(`Status: ${finalStatus.state}`);

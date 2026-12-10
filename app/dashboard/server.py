@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from . import auth, context_pack, settings, rss, bounded_synthesis, memo_review, pipeline_runner
+from .source_inspector import read_source_inspector
 from .model import RELEVANCE_REQUEST_PATH, ai_stage_for, build_run_view
 from .relevance_bridge import build_relevance_prompt, build_response, parse_model_answer
 from .scan import _fs_path, list_available_runs, read_artifact_text, resolve_inside_run, scan_run_directory
@@ -165,6 +166,55 @@ def _ensure_provider_operation_manifest(runs_root: Path, run_id: str, raw_ref: s
             "sha256": page["sha256"],
         })
     return rel_manifest, op_id
+
+
+def _missing_app_dependencies(app_dir: Path) -> list[str]:
+    manifest_path = Path(_fs_path(app_dir / "package.json"))
+    if not manifest_path.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(manifest, dict):
+        return []
+    declared: list[str] = []
+    for section in ("dependencies", "devDependencies"):
+        entries = manifest.get(section)
+        if isinstance(entries, dict):
+            declared.extend(name for name in entries if isinstance(name, str) and name.strip())
+    node_modules = app_dir / "node_modules"
+    missing: list[str] = []
+    for pkg in dict.fromkeys(declared):
+        pkg_manifest = node_modules.joinpath(*pkg.split("/"), "package.json")
+        if not Path(_fs_path(pkg_manifest)).is_file():
+            missing.append(pkg)
+    return missing
+
+
+def ensure_app_dependencies(app_dir: Path = APP_DIR, *, timeout_sec: int = 300) -> bool:
+    missing = _missing_app_dependencies(app_dir)
+    if not missing:
+        return False
+    print(f"Installing missing app dependencies ({', '.join(missing)})...", flush=True)
+    npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+    try:
+        completed = subprocess.run(
+            [npm_cmd, "install", "--no-audit", "--no-fund"],
+            cwd=str(app_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Failed to install app dependencies in {app_dir}: {exc}") from exc
+    still_missing = _missing_app_dependencies(app_dir)
+    if completed.returncode != 0 or still_missing:
+        detail = completed.stderr.strip() or completed.stdout.strip() or f"missing: {', '.join(still_missing)}"
+        raise RuntimeError(f"Failed to install app dependencies in {app_dir}: {detail}")
+    return True
 
 
 def _run_npm_script(script_name: str, args: list[str], timeout_sec: int = 90, *, runs_root: Path | None = None) -> dict[str, Any]:
@@ -1294,16 +1344,23 @@ def _handle_analyst_action(runs_root: Path, active_run_dir: Path, payload: dict[
                     "maxResults": 50,
                     "minimumScore": max(1, min_score),
                 })
-                if payload.get("runPipeline") is not True:
+                if (payload.get("runPipeline") is not True and not bool(payload.get("testMode"))):
                     step4 = _run_npm_script("discover:seerist", [f"runs/{run_id}/proposals/{plan_id}.json", rel_approved_rq], timeout_sec=120, runs_root=runs_root)
                     steps.append(step4)
                     if not step4["ok"]:
                         return 400, {"ok": False, "runId": run_id, "steps": steps, "error": step4["stderr"] or step4["stdout"]}
 
         if payload.get("runPipeline") is True:
+            pipe_payload: dict[str, Any] = {
+                "runId": run_id,
+                "reviewerId": reviewer_id,
+                "maxExternalArticles": max_external,
+            }
+            if bool(payload.get("testMode")):
+                pipe_payload["testMode"] = True
             pipe_code, pipe_body = pipeline_runner.start(
                 runs_root,
-                {"runId": run_id, "reviewerId": reviewer_id, "maxExternalArticles": max_external},
+                pipe_payload,
                 _run_npm_script,
                 COPILOT_LOCK,
             )
@@ -1685,6 +1742,19 @@ def _make_handler(run_dir: Path, run_id: str, cache_ms: int) -> type[BaseHTTPReq
                     return
                 self._send(200, "application/json; charset=utf-8", json.dumps({"prompt": build_relevance_prompt(request)}, ensure_ascii=False))
                 return
+            if parsed.path == "/api/source":
+                target_dir, target_id = _resolve_target_run(requested_run)
+                inspected = read_source_inspector(
+                    target_dir,
+                    target_id,
+                    query.get("id", [""])[0],
+                    query.get("url", [""])[0],
+                )
+                if inspected is None:
+                    self._send(404, "text/plain; charset=utf-8", "Source details not available")
+                    return
+                self._send(200, "application/json; charset=utf-8", json.dumps(inspected, ensure_ascii=False))
+                return
             if parsed.path == "/api/lead":
                 target_dir, target_id = _resolve_target_run(requested_run)
                 lead = read_lead(target_dir, target_id, query.get("path", [""])[0], query.get("id", [""])[0])
@@ -1926,6 +1996,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
+    ensure_app_dependencies(APP_DIR)
     server = create_server(args.run_dir, args.run_id, args.host, args.port)
     address, port = server.server_address[:2]
     print(f"Read-only run view: http://{address}:{port}/  run={args.run_id or Path(args.run_dir).resolve().name}  dir={Path(args.run_dir).resolve()}")

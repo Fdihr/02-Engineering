@@ -158,6 +158,7 @@ test('Analyst landing renders Desk & Archive with lead sheet, workbench queue, a
   assert.equal(document.getElementById('nav-home').textContent, 'Analyses');
   assert.equal(document.getElementById('nav-new'), null, 'redundant New analysis link is omitted from the top bar');
   assert.equal(document.getElementById('shell-run-wrap').hidden, true, 'raw run selector stays hidden on #/home');
+  assert.equal(document.getElementById('test-mode-wrap').hidden, false, 'Analyst view exposes Test mode toggle');
   assert.equal(document.getElementById('analyst-id').classList.contains('missing'), false, 'analyst ID has no unprompted error state on landing');
   assert.ok(document.getElementById('btn-home-new'), 'Analyst view exposes single New analysis CTA');
 
@@ -210,6 +211,7 @@ test('Stakeholder view hides analyst chrome, restricts to published briefings, e
   assert.equal(document.getElementById('nav-settings').hidden, true);
   assert.equal(document.getElementById('shell-run-wrap').hidden, true);
   assert.equal(document.getElementById('shell-analyst-wrap').hidden, true);
+  assert.equal(document.getElementById('test-mode-wrap').hidden, true, 'Stakeholder view hides Test mode toggle');
   assert.equal(document.getElementById('btn-home-new'), null);
 
   // Lead briefing switches to newest PUBLISHED memo (never shows review-ready or failed runs)

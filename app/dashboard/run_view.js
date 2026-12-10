@@ -99,6 +99,8 @@
     if (runWrap) runWrap.hidden = !access.canViewPipelineRuns || activeRoute === 'home';
     var analystWrap = document.getElementById('shell-analyst-wrap');
     if (analystWrap) analystWrap.hidden = !access.canReviewAndPublish;
+    var testWrap = document.getElementById('test-mode-wrap');
+    if (testWrap) testWrap.hidden = !access.canCreateAnalysis;
     var switchBox = document.getElementById('access-role-switch');
     if (switchBox) {
       switchBox.hidden = Boolean(state.authRole);
@@ -157,6 +159,10 @@
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
   function analyst() { return (document.getElementById('analyst-id').value || '').trim(); }
+  function testMode() {
+    var node = document.getElementById('test-mode');
+    return Boolean(node && node.checked);
+  }
   function journey() { return (state.view && state.view.journey) || null; }
 
   function statusMark(kind, label) {
@@ -270,17 +276,258 @@
     return bindDraft(input, key, fallback);
   }
 
-  /* ---------- Artefact sheet ---------- */
-  function openSheet(title, text, reading) {
+  /* ---------- Artefact & Source Inspector sheet ---------- */
+  var sheetCopyText = '';
+  var activeSourceRef = null;
+  var sourceReqSeq = 0;
+
+  function ensureRichViewer() {
+    var sheet = document.getElementById('artifact-sheet');
+    if (!sheet) return null;
+    var rich = document.getElementById('viewer-rich');
+    if (!rich) {
+      rich = el('div', 'sheet-rich');
+      rich.id = 'viewer-rich';
+      rich.hidden = true;
+      sheet.appendChild(rich);
+    }
+    return rich;
+  }
+
+  function openSheet(title, text, reading, heading) {
+    activeSourceRef = null;
+    sheetCopyText = String(text || '');
     document.getElementById('artifact-sheet').hidden = false;
     document.getElementById('sheet-backdrop').hidden = false;
+    var h = document.getElementById('viewer-heading');
+    if (h) h.textContent = heading || 'Artefact';
     document.getElementById('viewer-title').textContent = title;
-    document.getElementById('viewer').textContent = text;
-    document.getElementById('viewer').classList.toggle('reading', Boolean(reading));
+    var rich = document.getElementById('viewer-rich');
+    if (rich) rich.hidden = true;
+    var pre = document.getElementById('viewer');
+    pre.hidden = false;
+    pre.textContent = text;
+    pre.classList.toggle('reading', Boolean(reading));
   }
+
+  function openRichSheet(heading, subtitle, bodyNode, copyText, preserveScroll) {
+    sheetCopyText = String(copyText || '');
+    document.getElementById('artifact-sheet').hidden = false;
+    document.getElementById('sheet-backdrop').hidden = false;
+    var h = document.getElementById('viewer-heading');
+    if (h) h.textContent = heading || 'Source inspector';
+    document.getElementById('viewer-title').textContent = subtitle || '';
+    var pre = document.getElementById('viewer');
+    pre.hidden = true;
+    var rich = ensureRichViewer();
+    if (!rich) return;
+    var prevScroll = preserveScroll ? rich.scrollTop : 0;
+    clear(rich);
+    rich.appendChild(bodyNode);
+    rich.hidden = false;
+    if (preserveScroll) rich.scrollTop = prevScroll;
+    else rich.scrollTop = 0;
+  }
+
   function closeSheet() {
+    activeSourceRef = null;
     document.getElementById('artifact-sheet').hidden = true;
     document.getElementById('sheet-backdrop').hidden = true;
+  }
+
+  function sourceVerdictMark(verdict) {
+    var v = String(verdict || '').toLowerCase();
+    var cls = v === 'relevant' ? 'covered'
+      : v === 'partially-relevant' ? 'partial'
+      : v === 'not-relevant' ? 'closed'
+      : v ? 'attention' : 'unclear';
+    return el('span', 'mark ' + cls, v ? capital(humanise(v)) : 'Pending');
+  }
+
+  function sourceStatusMark(status, obsCount) {
+    var st = String(status || '').toLowerCase();
+    if (st === 'assured') return el('span', 'mark done', 'Assured' + (obsCount ? ' · ' + plural(obsCount, 'quote') : ''));
+    if (st === 'extracted') return el('span', 'mark covered', 'Quotes extracted' + (obsCount ? ' (' + obsCount + ')' : ''));
+    if (st === 'admitted') return el('span', 'mark covered', 'Admitted');
+    if (st === 'gap-logged') return el('span', 'mark partial', 'Gap logged');
+    if (st === 'not-relevant') return el('span', 'mark closed', 'Not relevant');
+    if (st === 'fetch-skipped' || st === 'fetch-failed' || st === 'extract-failed') return el('span', 'mark failed', capital(humanise(st)));
+    return el('span', 'mark', capital(humanise(st || 'in-pipeline')));
+  }
+
+  function buildSourceCopyText(d) {
+    var parts = [d.title || d.id];
+    var meta = [d.publisher, d.publishedAt ? d.publishedAt.slice(0, 10) : '', d.url].filter(Boolean).join(' · ');
+    if (meta) parts.push(meta);
+    if (d.assurance && d.assurance.observations && d.assurance.observations.length) {
+      parts.push('VERIFIED QUOTES (' + d.assurance.observations.length + ')\n' + d.assurance.observations.map(function (o) {
+        return '• "' + o.quote + '"' + (o.irIds && o.irIds.length ? ' [' + o.irIds.join(', ') + ']' : '');
+      }).join('\n'));
+    }
+    if (d.relevance) {
+      parts.push('RELEVANCE (' + humanise(d.relevance.verdict) + ')\n' + (d.relevance.rationale || ''));
+    }
+    if (d.capture && (d.capture.text || d.capture.summary)) {
+      parts.push('CAPTURED TEXT\n' + (d.capture.text || d.capture.summary));
+    }
+    return parts.join('\n\n');
+  }
+
+  function renderSourceInspectorBody(d) {
+    var wrap = document.createDocumentFragment();
+    var topMarks = el('div', 'si-badges');
+    topMarks.appendChild(sourceStatusMark(d.status, d.assurance && d.assurance.observationCount));
+    if (d.testMode) topMarks.appendChild(statusMark('synthetic', 'Test fixture'));
+    if (d.discovery && d.discovery.tierLabel) topMarks.appendChild(el('span', 'meta', d.discovery.tierLabel));
+    wrap.appendChild(topMarks);
+
+    var facts = [
+      d.publisher || '',
+      d.publishedAt ? d.publishedAt.slice(0, 10) : '',
+      d.capture && d.capture.charCount ? d.capture.charCount.toLocaleString() + ' chars' : '',
+      d.discovery && typeof d.discovery.score === 'number' ? 'Seerist score ' + d.discovery.score : ''
+    ].filter(Boolean);
+    var metaLine = el('div', 'meta si-meta-line', facts.join(' · '));
+    if (d.url && /^https?:\/\//i.test(d.url)) {
+      if (facts.length) metaLine.appendChild(document.createTextNode(' · '));
+      if (d.isSimulatedUrl) {
+        metaLine.appendChild(el('span', 'mono', 'Simulated local fixture URL'));
+      } else {
+        metaLine.appendChild(externalLink(d.url, 'Open original page ↗'));
+      }
+    }
+    wrap.appendChild(metaLine);
+
+    if (d.discovery && d.discovery.matchedTerms && d.discovery.matchedTerms.length) {
+      wrap.appendChild(el('p', 'meta si-terms', 'Matched search terms: ' + d.discovery.matchedTerms.join(', ')));
+    }
+    if (d.statusDetail && !d.relevance && !(d.capture && d.capture.failureReason)) {
+      wrap.appendChild(el('p', 'meta', d.statusDetail));
+    }
+
+    /* 1. Verified verbatim quotes (Assurance) */
+    var obs = (d.assurance && d.assurance.observations) || [];
+    if (obs.length) {
+      var qSec = el('section', 'si-sec');
+      add(qSec, sectionHead('Verified verbatim quotes', 'h3', el('span', 'meta', plural(obs.length, 'exact quote'))));
+      obs.forEach(function (o) {
+        var card = el('div', 'si-card');
+        if (o.quote) card.appendChild(el('blockquote', 'inspector-quote', '“' + o.quote + '”'));
+        if (o.text && o.text !== o.quote) card.appendChild(el('p', 'si-note', o.text));
+        var tags = [];
+        if (o.attributedTo) tags.push('Attributed to ' + o.attributedTo);
+        else if (o.attribution) tags.push(capital(humanise(o.attribution)) + ' attribution');
+        if (o.claimKind) tags.push(capital(humanise(o.claimKind)));
+        if (tags.length) card.appendChild(el('div', 'meta', tags.join(' · ')));
+        if (o.irQuestions && o.irQuestions.length) {
+          var irWrap = el('div', 'si-irs');
+          o.irQuestions.forEach(function (ir) {
+            var pill = el('span', 'si-ir', ir.irId + (ir.text ? ' · ' + (ir.text.length > 76 ? ir.text.slice(0, 73) + '…' : ir.text) : ''));
+            if (ir.text) pill.title = ir.irId + ': ' + ir.text;
+            irWrap.appendChild(pill);
+          });
+          card.appendChild(irWrap);
+        }
+        qSec.appendChild(card);
+      });
+      wrap.appendChild(qSec);
+    }
+
+    /* 2. Copilot Question-Relevance Screening */
+    var relSec = el('section', 'si-sec');
+    if (d.relevance) {
+      var relRight = el('span', 'si-head-right');
+      relRight.appendChild(sourceVerdictMark(d.relevance.verdict));
+      if (d.relevance.model) relRight.appendChild(el('span', 'meta', d.relevance.model));
+      add(relSec, sectionHead('Relevance screening', 'h3', relRight));
+      if (d.relevance.rationale) relSec.appendChild(el('p', 'prose si-rationale', d.relevance.rationale));
+      if (d.relevance.support && d.relevance.support.length) {
+        var supWrap = el('div', 'si-support');
+        d.relevance.support.forEach(function (s) {
+          var item = el('div', 'si-card');
+          if (s.quote) item.appendChild(el('blockquote', 'inspector-quote', '“' + s.quote + '”'));
+          if (s.relationToQuestion) item.appendChild(el('p', 'meta', s.relationToQuestion));
+          supWrap.appendChild(item);
+        });
+        relSec.appendChild(supWrap);
+      }
+      if (d.relevance.limitations && d.relevance.limitations.length) {
+        var limDet = el('details', 'drawer si-details');
+        add(limDet, el('summary', null, 'Screening caveats (' + d.relevance.limitations.length + ')'));
+        var limUl = el('ul', 'bullets');
+        d.relevance.limitations.forEach(function (l) { limUl.appendChild(el('li', 'meta', l)); });
+        limDet.appendChild(limUl);
+        relSec.appendChild(limDet);
+      }
+      wrap.appendChild(relSec);
+    } else if (d.capture && d.capture.state === 'captured') {
+      add(relSec, sectionHead('Relevance screening', 'h3', el('span', 'meta', 'Pending')),
+        el('p', 'meta', 'Captured text is queued for Copilot question-relevance screening. This drawer updates automatically.'));
+      wrap.appendChild(relSec);
+    }
+
+    /* 3. Captured Source Text */
+    var txtSec = el('section', 'si-sec');
+    var cap = d.capture || {};
+    var capMeta = cap.state === 'captured' ? (cap.charCount ? cap.charCount.toLocaleString() + ' chars' : 'Full text')
+      : cap.state === 'summary-only' ? 'Summary only'
+      : cap.state === 'failed' ? 'Capture failed' : 'Queued';
+    add(txtSec, sectionHead('Captured source text', 'h3', el('span', 'meta', capMeta)));
+    if (cap.failureReason) {
+      txtSec.appendChild(el('p', 'meta fail', 'Fetch skipped or failed: ' + cap.failureReason));
+    }
+    if (cap.summary) {
+      var sumBox = el('div', 'si-summary');
+      add(sumBox, el('div', 'form-label', 'Summary'), el('p', 'prose', cap.summary));
+      txtSec.appendChild(sumBox);
+    }
+    if (cap.text) {
+      var articleBox = el('div', 'si-article-body');
+      String(cap.text).split(/\n{2,}/).forEach(function (para) {
+        var clean = para.trim();
+        if (clean) articleBox.appendChild(el('p', 'si-para', clean));
+      });
+      txtSec.appendChild(articleBox);
+    } else if (!cap.summary && !cap.failureReason) {
+      txtSec.appendChild(el('p', 'meta', 'Waiting for article text capture… Keep this drawer open to watch text, relevance rationale, and verified quotes arrive live.'));
+    }
+    wrap.appendChild(txtSec);
+    return wrap;
+  }
+
+  function fetchAndRenderSourceInspector(ref, silentRefresh) {
+    if (!ref || (!ref.id && !ref.url)) return;
+    var reqId = ++sourceReqSeq;
+    var targetRun = ref.runId || state.runId;
+    if (!silentRefresh) {
+      var loadingFrag = document.createDocumentFragment();
+      loadingFrag.appendChild(el('p', 'meta', 'Loading captured source, relevance screening, and verified quotes…'));
+      openRichSheet('Source inspector', ref.title || ref.id || ref.url, loadingFrag, '', false);
+    }
+    activeSourceRef = { runId: targetRun, id: ref.id || '', url: ref.url || '', title: ref.title || '' };
+    var qs = 'run=' + encodeURIComponent(targetRun)
+      + (ref.id ? '&id=' + encodeURIComponent(ref.id) : '')
+      + (ref.url ? '&url=' + encodeURIComponent(ref.url) : '');
+    return fetch('/api/source?' + qs, { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('Source details are not recorded yet (' + res.status + ').');
+      return res.json();
+    }).then(function (data) {
+      if (reqId !== sourceReqSeq || !activeSourceRef) return;
+      var savedRef = activeSourceRef;
+      openRichSheet('Source inspector', data.title || savedRef.title || savedRef.id, renderSourceInspectorBody(data), buildSourceCopyText(data), Boolean(silentRefresh));
+      activeSourceRef = savedRef;
+    }).catch(function (err) {
+      if (reqId !== sourceReqSeq || silentRefresh) return;
+      var savedRef = activeSourceRef;
+      var errFrag = document.createDocumentFragment();
+      errFrag.appendChild(el('p', 'meta', err.message));
+      openRichSheet('Source inspector', (savedRef && (savedRef.title || savedRef.id)) || 'Source', errFrag, err.message, false);
+      activeSourceRef = savedRef;
+    });
+  }
+
+  function openSourceInspector(ref) {
+    return fetchAndRenderSourceInspector(ref, false);
   }
   function viewArtifact(relPath) {
     openSheet(state.runId + ' / ' + relPath, 'Loading…');
@@ -405,6 +652,11 @@
   }
   function postAction(payload, label) {
     if (state.busy) return Promise.resolve(null);
+    if (payload && payload.testMode === undefined && testMode() &&
+        (payload.action === 'approve-intent' || payload.action === 'run-pipeline' ||
+         payload.action === 'resume-pipeline' || payload.action === 'discover-seerist')) {
+      payload.testMode = true;
+    }
     var title = label || ACTION_TITLES[payload.action] || 'Workflow action';
     setBusy(true);
     showActivity(title, null, true);
@@ -712,14 +964,15 @@
     if (claims) countBits.push(claims + ' claims');
 
     var runLive = null;
-    if (running) {
+    var cardHandlesLive = Boolean(panes.memo && state.tab === 'memo');
+    if (!cardHandlesLive && running) {
       runLive = {
         kind: 'working',
         tag: (isAutoSubstage ? 'Automatic collection' : 'Copilot working') + (activeModel ? ' · ' + activeModel : ''),
         detail: pMsg || ('Running ' + PROCESS_STEPS[activeIdx].label.toLowerCase() + '…'),
         meta: countBits.join(' · ')
       };
-    } else if (failed) {
+    } else if (!cardHandlesLive && failed) {
       runLive = {
         kind: 'failed',
         tag: pStat === 'interrupted' ? 'Pipeline interrupted' : 'Pipeline paused',
@@ -781,19 +1034,22 @@
     var def = ROUTES[route];
     var head = document.createDocumentFragment();
     if (route === 'home' || route === 'new' || route === 'settings') return replace(document.getElementById('run-head'), head);
-    var crumb = el('a', 'parent-link', 'Analyses');
-    crumb.href = '#/home';
-    var title = el('div', 'page-head');
-    add(title, crumb, el('h2', null, def.title));
-    if (def.sub) add(title, el('div', 'meta', def.sub));
     var scope = j && j.brief.scope;
     var q = j && j.brief.question;
     var intentDone = Boolean(j && j.brief && j.brief.scope && j.brief.question && j.brief.requirements && j.brief.requirements.length);
+    var inPipelineStage = state.tab === 'memo' && Boolean(j && !j.memo);
+    var title = el('div', 'page-head' + (inPipelineStage ? ' pipeline-page-head' : ''));
+    var headingText = (inPipelineStage && q && q.question) ? q.question : def.title;
+    add(title, el('h2', inPipelineStage ? 'pipeline-question-title' : null, headingText));
+    if (def.sub) add(title, el('div', 'meta', def.sub));
     if (def.run) {
       var metaRow = el('div', 'meta run-meta-row');
+      var homeLink = el('a', 'meta-link', 'Analyses');
+      homeLink.href = '#/home';
+      metaRow.appendChild(homeLink);
       var bits = ['Analysis ' + state.runId];
       if (scope) bits.push((scope.geographies || []).join(', '), (scope.from || '').slice(0, 10) + ' → ' + (scope.to || '').slice(0, 10), scope.audience);
-      add(metaRow, bits.filter(Boolean).join(' · '));
+      add(metaRow, ' · ' + bits.filter(Boolean).join(' · '));
       if (route === 'intent') {
         add(metaRow, ' · ', linkButton('Open Memo', function () { navigate('review'); }));
       } else if (intentDone && state.tab === 'memo') {
@@ -809,7 +1065,7 @@
       title.appendChild(keys);
     }
     head.appendChild(title);
-    if (def.run && j) {
+    if (def.run && j && !inPipelineStage) {
       add(head, el('p', 'question-line', q ? q.question : 'No approved question yet'));
     }
     replace(document.getElementById('run-head'), head);
@@ -1744,6 +2000,10 @@
       state.view = JSON.parse(text);
       state.runId = state.view.runId || state.runId;
       render(false);
+      var sheetEl = document.getElementById('artifact-sheet');
+      if (activeSourceRef && sheetEl && !sheetEl.hidden && activeSourceRef.runId === state.runId) {
+        fetchAndRenderSourceInspector(activeSourceRef, true);
+      }
     }).catch(function () {
       replace(document.getElementById('run-head'), add(document.createDocumentFragment(), el('div', 'meta fail', 'Could not load this analysis. Check that the server is running and refresh.')));
     });
@@ -1751,9 +2011,9 @@
 
   window.CTI = {
     state: state, el: el, add: add, clear: clear, replace: replace, humanise: humanise, capital: capital, when: when, plural: plural,
-    analyst: analyst, journey: journey, statusMark: statusMark, actorMark: actorMark, lifecycle: lifecycle, artifactLink: artifactLink,
+    analyst: analyst, testMode: testMode, journey: journey, statusMark: statusMark, actorMark: actorMark, lifecycle: lifecycle, artifactLink: artifactLink,
     linkButton: linkButton, actButton: actButton, setBlocked: setBlocked, sectionHead: sectionHead, kv: kv, externalLink: externalLink, bindDraft: bindDraft,
-    dropDrafts: dropDrafts, field: field, selectInput: selectInput, textInput: textInput, openSheet: openSheet, viewArtifact: viewArtifact,
+    dropDrafts: dropDrafts, field: field, selectInput: selectInput, textInput: textInput, openSheet: openSheet, openRichSheet: openRichSheet, openSourceInspector: openSourceInspector, viewArtifact: viewArtifact,
     postAction: postAction, go: go, navigate: navigate, selectTab: selectTab, switchRun: switchRun, render: render, refresh: refresh, panes: panes,
     setSettingsTab: setSettingsTab, syncSettingsTabs: syncSettingsTabs,
     ACCESS_PROFILES: ACCESS_PROFILES, access: getAccess, setAccessRole: setAccessRole, syncAccessShell: syncAccessShell,
@@ -1765,6 +2025,20 @@
   document.addEventListener('DOMContentLoaded', function () {
     var analystInput = document.getElementById('analyst-id');
     try { analystInput.value = localStorage.getItem('cti_reviewer_id') || ''; } catch (e) { /* storage unavailable */ }
+    var testInput = document.getElementById('test-mode');
+    var testWrap = document.getElementById('test-mode-wrap');
+    function syncTestModeUi() {
+      if (testWrap && testInput) testWrap.classList.toggle('is-active', Boolean(testInput.checked));
+    }
+    if (testInput) {
+      try { testInput.checked = localStorage.getItem('cti_test_mode') === '1'; } catch (e) { /* storage unavailable */ }
+      syncTestModeUi();
+      testInput.addEventListener('change', function () {
+        try { localStorage.setItem('cti_test_mode', testInput.checked ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+        syncTestModeUi();
+        render(true);
+      });
+    }
     try {
       var savedRole = normalizeAccessRole(localStorage.getItem('cti_access_role'));
       if (savedRole) state.accessRole = savedRole;
@@ -1831,7 +2105,8 @@
     document.getElementById('btn-close-sheet').addEventListener('click', closeSheet);
     document.getElementById('sheet-backdrop').addEventListener('click', closeSheet);
     document.getElementById('btn-copy-sheet').addEventListener('click', function () {
-      var text = document.getElementById('viewer').textContent;
+      var pre = document.getElementById('viewer');
+      var text = (pre && !pre.hidden) ? pre.textContent : sheetCopyText;
       navigator.clipboard.writeText(text).catch(function () { /* user can still select the text */ });
     });
     window.addEventListener('keydown', function (e) {

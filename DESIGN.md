@@ -385,8 +385,8 @@ Clean `36px` operational controls with crisp `1px` control strokes and unmistaka
 
 ### Role-Adaptive Capabilities
 A single explicit capability profile (`ACCESS_PROFILES` in `app/dashboard/run_view.js`) shapes the shell and Desk without splitting the design language:
-- **Analyst:** Sees `Analyses`, `Memo`, `Audit`, and `Settings` in top nav; analyst ID field; `New analysis` header CTA; both `Published` and `Ready for review` memos; the `Workbench queue` right rail (published / in-review / incomplete counts + prioritized incomplete/review items); and `All / Published / In review` library filter.
-- **Stakeholder:** Top nav simplifies to `Briefings` and `Memo`; authoring, audit, settings, run switcher, analyst ID, and `New analysis` CTA are hidden; only `Published` memos appear; right rail becomes `Coverage snapshot` (briefings / direct risk / regions counts + interactive region and audience filter rows); library filter switches to Vestas relevance (`All / Direct / Indirect / Watch`).
+- **Analyst:** Sees `Analyses`, `Memo`, `Audit`, and `Settings` in top nav; analyst ID field and `Test` fixture toggle; `New analysis` header CTA; both `Published` and `Ready for review` memos; the `Workbench queue` right rail (published / in-review / incomplete counts + prioritized incomplete/review items); and `All / Published / In review` library filter.
+- **Stakeholder:** Top nav simplifies to `Briefings` and `Memo`; authoring, audit, settings, run switcher, analyst ID, `Test` fixture toggle, and `New analysis` CTA are hidden; only `Published` memos appear; right rail becomes `Coverage snapshot` (briefings / direct risk / regions counts + interactive region and audience filter rows); library filter switches to Vestas relevance (`All / Direct / Indirect / Watch`).
 - **Keyboard Operability:** Global `Esc` closes overlay sheets; `J` / `K` step through interactive briefings and queue items on `#/home` and through claims on `#/review`.
 
 ## Do's and Don'ts
