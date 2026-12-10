@@ -1,0 +1,10 @@
+scripts:
+  - name: Setup
+    command: npm --prefix app install --no-audit --no-fund
+    triggers:
+      - session.create
+  - name: CTI Bench
+    command: npm --prefix app run bench
+
+server_ready_pattern: 'Read-only run view:\s+(https?://\S+)'
+auto_open_in_browser: true

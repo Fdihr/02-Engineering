@@ -56,6 +56,7 @@
   var planApproving = false;
   var lastPlanModel = '';
   var showInlineAnalyst = false;
+  var restoringPlan = false;
   function syncDraftButtonStyle() {
     var ready = Boolean(planQuestions.length && !$('generated-plan').hidden && !planGenerating);
     var btn = $('btn-draft-question');
@@ -96,6 +97,32 @@
     for (var i = 2; runs.indexOf(candidate) >= 0; i++) candidate = base + '-' + i;
     $('in-run-id').value = candidate;
     validateRunId();
+  }
+  function nextRevisionRunId(prevId) {
+    var raw = String(prevId || '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+|[-_.]+$/g, '');
+    if (!raw) raw = 'analysis-' + isoDate(new Date()).slice(0, 7);
+    var base = raw;
+    var start = 2;
+    var vMatch = /^(.*)-v(\d+)$/i.exec(raw);
+    if (vMatch && vMatch[1]) {
+      base = vMatch[1];
+      start = Math.max(2, Number(vMatch[2]) + 1);
+    } else if (!/-\d{4}-\d{2}(?:-\d{2})?$/.test(raw)) {
+      var nMatch = /^(.*)-(\d+)$/.exec(raw);
+      if (nMatch && nMatch[1]) {
+        base = nMatch[1];
+        start = Math.max(2, Number(nMatch[2]) + 1);
+      }
+    }
+    var runs = existingRuns().slice();
+    if (prevId && runs.indexOf(prevId) < 0) runs.push(prevId);
+    for (var i = start; ; i++) {
+      var suffix = '-' + i;
+      var stem = base.slice(0, Math.max(1, 80 - suffix.length)).replace(/[-_.]+$/g, '');
+      if (!stem || !/^[A-Za-z0-9]/.test(stem)) stem = 'analysis';
+      var candidate = stem + suffix;
+      if (SAFE_ID.test(candidate) && runs.indexOf(candidate) < 0) return candidate;
+    }
   }
   function validateRunId() {
     var value = $('in-run-id').value.trim();
@@ -186,8 +213,16 @@
     if (!isFinite(n) || n < 1) return 6;
     return Math.min(20, Math.round(n));
   }
+  function isTestMode() {
+    return Boolean(C.testMode && C.testMode());
+  }
+  function pipelinePayload() {
+    var out = { action: 'run-pipeline', runId: state.runId, reviewerId: C.analyst(), maxExternalArticles: maxExternalBudget() };
+    if (isTestMode()) out.testMode = true;
+    return out;
+  }
   function intentPayload(runDiscovery) {
-    return {
+    var out = {
       action: 'approve-intent',
       runDiscovery: Boolean(runDiscovery),
       runPipeline: Boolean(runDiscovery),
@@ -210,6 +245,8 @@
       rankingTerms: $('in-disc-terms').value,
       includeOrganizationalRelevance: includeOrgRelevanceValue()
     };
+    if (isTestMode()) out.testMode = true;
+    return out;
   }
   function lines(text) { return String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }
   function hideApprovalReview() {
@@ -292,7 +329,9 @@
         ['Scope', [p.geographies, p.from + ' → ' + p.to, deliverable + ' for ' + p.audience].filter(Boolean).join(' · ')],
         ['Vestas implications', p.includeOrganizationalRelevance ? 'Included (governed Vestas context pack)' : 'Off (external intelligence only)'],
         ['Research plan', plural(irs.length, 'research question') + ' · ' + plural(queries.length, 'Seerist search', 'Seerist searches')],
-        ['Source budget', p.maxExternalArticles + ' external publisher articles + Seerist analytical reports']
+        ['Source budget', isTestMode()
+          ? 'Test mode — simulated [TEST] Seerist + publisher fixtures (no Seerist API key required)'
+          : p.maxExternalArticles + ' external publisher articles + Seerist analytical reports']
       ].forEach(function (pair) {
         add(facts, el('dt', null, pair[0]), el('dd', null, pair[1]));
       });
@@ -347,7 +386,113 @@
       syncNewProcessState();
     });
   }
+  function editResearchPlan(j) {
+    var b = (j && j.brief) || {};
+    var s = b.scope || {};
+    var q = b.question || b.draftQuestion || null;
+    var qText = (q && (q.question || q.text)) || '';
+    var qRationale = (q && q.rationale) || '';
+    var prevRunId = state.runId || '';
+    if (!$('brief-new')) {
+      C.navigate('new');
+      return;
+    }
+    scopedRunId = '';
+    $('in-run-id').value = nextRevisionRunId(prevRunId);
+    $('in-question').value = s.researchThesis || qText || '';
+    $('in-purpose').value = s.purpose || '';
+    $('in-topic').value = s.threatTopic || '';
+    $('in-geo').value = (s.geographies || []).join(', ');
+    $('in-audience').value = s.audience || '';
+    var outVal = s.requestedOutput || 'memo';
+    $('in-output').value = (outVal === 'brief' || outVal === 'assessment' || outVal === 'memo') ? outVal : 'memo';
+    $('in-from').value = (s.from || '').slice(0, 10);
+    $('in-to').value = (s.to || '').slice(0, 10);
+    document.querySelectorAll('[data-window-days]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', 'false');
+    });
+    if ($('in-org-relevance')) {
+      $('in-org-relevance').checked = s.includeOrganizationalRelevance !== false;
+    }
+    var pipe = state.view && state.view.pipeline;
+    if ($('in-max-external') && pipe && typeof pipe.maxExternalArticles === 'number' && pipe.maxExternalArticles >= 1 && pipe.maxExternalArticles <= 20) {
+      $('in-max-external').value = String(Math.round(pipe.maxExternalArticles));
+    }
+    $('in-generated-question').value = qText;
+    $('in-rationale').value = qRationale;
+    var discoveries = Array.isArray(b.discoveries) ? b.discoveries : [];
+    var latestDisc = discoveries.length ? discoveries[discoveries.length - 1] : null;
+    var discQueries = (latestDisc && Array.isArray(latestDisc.queries)) ? latestDisc.queries.filter(Boolean) : [];
+    var discTerms = (latestDisc && Array.isArray(latestDisc.rankingTerms)) ? latestDisc.rankingTerms.filter(Boolean) : [];
+    var discScore = (latestDisc && typeof latestDisc.minimumScore === 'number' && latestDisc.minimumScore >= 1) ? latestDisc.minimumScore : 4;
+    $('in-disc-terms').value = discTerms.join(', ');
+    $('in-disc-score').value = String(discScore);
+    state.dirty = {};
+    ['in-purpose', 'in-topic', 'in-rationale'].forEach(function (id) {
+      if ($(id).value) state.dirty[id] = true;
+    });
+    validateRunId();
+    syncDerivations();
+
+    var reqs = Array.isArray(b.requirements) ? b.requirements : [];
+    var reqCount = reqs.length;
+    var queryCount = discQueries.length;
+    planQuestions = reqs.map(function (r, idx) {
+      var text = String((r && (r.text || r.question)) || '').trim();
+      var searches;
+      if (queryCount >= reqCount && reqCount > 0) {
+        searches = discQueries.slice(Math.floor(idx * queryCount / reqCount), Math.floor((idx + 1) * queryCount / reqCount));
+      } else if (queryCount > 0 && idx < queryCount) {
+        searches = [discQueries[idx]];
+      } else {
+        searches = [''];
+      }
+      return {
+        question: text,
+        rationale: qRationale || ('Approved requirement ' + (r.irId || (idx + 1)) + '.'),
+        searches: searches
+      };
+    }).filter(function (item) { return Boolean(item.question); });
+
+    lastPlanModel = '';
+    planSignature = planQuestions.length ? scopeSignature() : '';
+    $('generated-plan').hidden = !planQuestions.length;
+    syncPlanFields();
+    renderPlanQuestions();
+    if (planQuestions.length) {
+      var searchCount = lines($('in-disc-queries').value).length;
+      $('generated-plan-meta').textContent = plural(planQuestions.length, 'question') + ' · ' + plural(searchCount, 'search', 'searches') + (prevRunId ? ' · Restored from ' + prevRunId : '');
+      if (!planEditProblems().length) openApprovalReview(false);
+      else hideApprovalReview();
+    } else {
+      $('generated-plan-meta').textContent = '';
+      hideApprovalReview();
+    }
+    $('draft-question-status').textContent = prevRunId
+      ? ('Loaded plan from ' + prevRunId + '. Adjust the time window or scope below, then regenerate and approve.')
+      : 'Loaded research plan. Adjust the time window or scope below, then regenerate and approve.';
+
+    $('brief-new').hidden = false;
+    if ($('plan-scope')) $('plan-scope').open = true;
+    state.newMode = true;
+    state.draft = false;
+    syncNewProcessState();
+    restoringPlan = true;
+    C.navigate('new');
+    if ($('in-from')) $('in-from').focus();
+  }
+  C.editResearchPlan = editResearchPlan;
   C.startNew = function () {
+    if (restoringPlan) {
+      restoringPlan = false;
+      $('brief-new').hidden = false;
+      if ($('plan-scope')) $('plan-scope').open = true;
+      validateRunId();
+      syncDerivations();
+      syncNewProcessState();
+      if ($('in-from')) $('in-from').focus();
+      return;
+    }
     if (!$('in-to').value) setWindow(60);
     if (!$('in-run-id').value.trim()) suggestRunId('analysis');
     validateRunId();
@@ -796,10 +941,14 @@
     actions.appendChild(open);
     if (!j.memo && b.question && b.requirements.length) {
       actions.appendChild(C.actButton('Generate memo now', 'btn-secondary', function () {
-        C.postAction({ action: 'run-pipeline', runId: state.runId, reviewerId: C.analyst(), maxExternalArticles: maxExternalBudget() }, 'Starting automated pipeline')
+        C.postAction(pipelinePayload(), 'Starting automated pipeline')
           .then(function (res) { if (res && res.ok) C.navigate('review'); });
       }, true));
     }
+    var editBtn = el('button', 'btn-secondary', 'Edit research plan');
+    editBtn.type = 'button';
+    editBtn.addEventListener('click', function () { editResearchPlan(j); });
+    actions.appendChild(editBtn);
     add(plate, kicker, el('p', 'plate-confirm plate-lead', (b.question ? 'Approved by ' + (b.question.approvedBy || 'analyst') + '. ' : '') + 'This research plan is locked for auditability.'), actions);
     aside.appendChild(plate);
     if (b.question) add(aside, add(el('p', 'meta'), 'Question record: ', C.artifactLink(b.question.relPath, 'Approved record', true)));
@@ -994,6 +1143,105 @@
     return url ? el('span', 'meta mono', url) : null;
   }
 
+  function hostFromUrl(rawUrl) {
+    var m = /^https?:\/\/([^/?#]+)/i.exec(String(rawUrl || '').trim());
+    return m ? m[1] : '';
+  }
+
+  function canonicalSourceKey(id, url) {
+    var cleanUrl = String(url || '').trim();
+    if (/^https?:\/\//i.test(cleanUrl)) return 'url:' + cleanUrl.toLowerCase();
+    var cleanId = String(id || '').trim()
+      .replace(/^seerist:\/\/wod\//i, '')
+      .replace(/^seerist-cand-/i, '')
+      .replace(/^seerist-/i, '');
+    return 'id:' + cleanId.toLowerCase();
+  }
+
+  function mapPipeStatusBadge(st, obsCount) {
+    var s = String(st || '').toLowerCase();
+    if (s === 'assured') return ['mark done', 'Assured' + (obsCount ? ' (' + obsCount + ')' : '')];
+    if (s === 'admitted') return ['mark covered', 'Admitted'];
+    if (s === 'gap-logged') return ['mark partial', 'Gap logged'];
+    if (s === 'not-relevant') return ['mark closed', 'Not relevant'];
+    if (s === 'extract-failed' || s === 'fetch-skipped' || s === 'fetch-failed') return ['mark failed', capital(humanise(s))];
+    if (s === 'relevance' || s === 'extract' || s === 'screening') return ['mark running', capital(humanise(s))];
+    return ['mark', capital(humanise(s || 'captured'))];
+  }
+
+  function mapJourneyStatusBadge(row) {
+    if (row.review && row.review.status === 'recorded') {
+      var n = row.review.observations ? row.review.observations.length : 0;
+      return ['mark done', 'Assured' + (n ? ' (' + n + ')' : '')];
+    }
+    var curLabel = row.current && row.current.label ? row.current.label : '';
+    var curKey = row.current && row.current.key ? row.current.key : '';
+    if (row.state === 'failed') return ['mark failed', curLabel || 'Failed'];
+    if (row.state === 'closed') return ['mark closed', curLabel || 'Excluded'];
+    if (curKey === 'retrieve' && row.state === 'pending') {
+      var isNative = row.lead && (row.lead.sourceType === 'analysis' || row.lead.sourceType === 'breaking-event');
+      return ['mark', isNative ? 'Seerist report' : 'Queued lead'];
+    }
+    if (row.state === 'progress' || row.state === 'action') return ['mark running', curLabel || 'Screening'];
+    return ['mark covered', curLabel || capital(row.state || 'Admitted')];
+  }
+
+  function buildLiveSourceRows(j, pipe) {
+    var byKey = {};
+    var order = [];
+    function upsert(key, patch) {
+      if (!byKey[key]) {
+        byKey[key] = { id: '', title: '', publisher: '', statusCls: 'mark', statusText: 'Queued', url: '', rank: 0 };
+        order.push(key);
+      }
+      var cur = byKey[key];
+      if (patch.id && (!cur.id || /^article-/i.test(patch.id))) cur.id = patch.id;
+      if (patch.title && (!cur.title || patch.rank >= cur.rank)) cur.title = patch.title;
+      if (patch.url && !cur.url) cur.url = patch.url;
+      if (patch.publisher && (!cur.publisher || patch.rank >= cur.rank)) cur.publisher = patch.publisher;
+      if (patch.rank >= cur.rank && patch.statusText) {
+        cur.statusCls = patch.statusCls;
+        cur.statusText = patch.statusText;
+        cur.rank = patch.rank;
+      }
+    }
+
+    ((j && j.sources) || []).forEach(function (row) {
+      var url = row.url || (row.lead && row.lead.sourceUrl) || '';
+      var key = canonicalSourceKey(row.id, url);
+      var badge = mapJourneyStatusBadge(row);
+      var isArticle = /^article-/i.test(row.id || '');
+      var pub = row.publisher || hostFromUrl(url) || ((row.lead || !/^https?:\/\//i.test(url)) ? 'app.seerist.com' : '');
+      upsert(key, {
+        id: row.id,
+        title: row.title || row.id,
+        publisher: pub,
+        statusCls: badge[0],
+        statusText: badge[1],
+        url: url,
+        rank: (row.review && row.review.status === 'recorded') ? 4 : isArticle ? 2 : 1
+      });
+    });
+
+    ((pipe && pipe.sources) || []).forEach(function (row) {
+      var url = row.url || '';
+      var key = canonicalSourceKey(row.id, url);
+      var badge = mapPipeStatusBadge(row.status, row.observationCount);
+      var pub = row.publisherHost || hostFromUrl(url) || 'app.seerist.com';
+      upsert(key, {
+        id: row.id,
+        title: row.title || row.id,
+        publisher: pub,
+        statusCls: badge[0],
+        statusText: badge[1],
+        url: url,
+        rank: 3
+      });
+    });
+
+    return order.map(function (k) { return byKey[k]; });
+  }
+
   function pipelineWindow(j) {
     var frag = document.createDocumentFragment();
     var v = state.view || {};
@@ -1008,20 +1256,27 @@
     var card = el('section', 'pipeline-card');
     var head = el('div', 'pipeline-head');
     var left = el('div');
+    var testActive = Boolean((pipe && pipe.testMode) || isTestMode());
     var badge = running ? el('span', 'ai-mark', 'Running pipeline')
       : failed ? el('span', 'mark failed', pStat === 'interrupted' ? 'Interrupted' : 'Paused')
       : hasPlan ? el('span', 'mark attention', 'Ready to generate')
       : el('span', 'mark', 'No plan yet');
+    var badges = el('div', 'btn-row');
+    badges.style.marginTop = '0';
+    badges.appendChild(badge);
+    if (testActive) badges.appendChild(C.statusMark('synthetic', 'Test mode (no Seerist key)'));
     var headingText = !hasPlan ? 'Approve a research plan first'
       : running ? 'Generating your evidence-grounded memo'
       : failed ? 'Automated pipeline paused before memo completion'
       : 'Ready to run the automated memo pipeline';
-    add(left, badge, el('h3', null, headingText),
+    add(left, badges, el('h3', null, headingText),
       el('p', 'meta prose', !hasPlan
         ? 'Start at New analysis to turn your thesis into approved research questions and Seerist searches.'
-        : running ? (pMsg || 'Collecting sources, verifying verbatim quotes, and drafting the executive memo. This page refreshes automatically.')
-        : failed ? ((pipe && pipe.error) || pMsg || 'Fix any missing API key or connection issue in Settings, then resume from the exact checkpoint on disk.')
-        : 'Runs Seerist collection, article capture, relevance screening, verbatim quote assurance, synthesis, challenge adjudication, and memo writing end to end.'));
+        : running ? (pMsg || 'Sources appear below as they are captured and screened. Click any row to read captured text, relevance rationale, and verified quotes live.')
+        : failed ? ((pipe && pipe.error) || pMsg || 'Edit the research plan to adjust your time window or search scope, or resume from the checkpoint on disk.')
+        : testActive
+          ? 'Test mode enabled: generates simulated [TEST] Seerist and publisher fixtures without a Seerist API key, then runs real relevance screening, verbatim quote assurance, synthesis, challenge adjudication, and memo writing end to end.'
+          : 'Runs Seerist collection, article capture, relevance screening, verbatim quote assurance, synthesis, challenge adjudication, and memo writing end to end.'));
 
     var actions = el('div', 'btn-row');
     if (!hasPlan) {
@@ -1036,8 +1291,14 @@
       actions.appendChild(waitBtn);
     } else {
       actions.appendChild(C.actButton(failed ? 'Resume automated pipeline' : 'Generate memo automatically', 'btn-primary', function () {
-        C.postAction({ action: 'run-pipeline', runId: state.runId, reviewerId: C.analyst(), maxExternalArticles: maxExternalBudget() }, 'Starting automated memo pipeline');
+        C.postAction(pipelinePayload(), 'Starting automated memo pipeline');
       }, true));
+    }
+    if (hasPlan) {
+      var editPlanBtn = el('button', 'btn-secondary', 'Edit research plan');
+      editPlanBtn.type = 'button';
+      editPlanBtn.addEventListener('click', function () { editResearchPlan(j); });
+      actions.appendChild(editPlanBtn);
     }
     add(head, left, actions);
     card.appendChild(head);
@@ -1068,38 +1329,20 @@
     card.appendChild(metrics);
     frag.appendChild(card);
 
-    var liveRows = (j.sources && j.sources.length) ? j.sources.map(function (row) {
-      return {
-        title: row.title || row.id,
-        publisher: row.publisher || '',
-        statusCls: row.review && row.review.status === 'recorded' ? 'mark done'
-          : row.state === 'closed' ? 'mark closed'
-          : row.state === 'failed' ? 'mark failed' : 'mark covered',
-        statusText: row.review && row.review.status === 'recorded' ? 'Assured'
-          : row.current && row.current.label ? row.current.label : capital(row.state || 'recorded'),
-        url: row.url
-      };
-    }) : (pipe && pipe.sources && pipe.sources.length ? pipe.sources.map(function (row) {
-      var st = row.status || 'captured';
-      return {
-        title: row.title || row.id,
-        publisher: row.publisherHost || '',
-        statusCls: st === 'assured' ? 'mark done'
-          : st === 'admitted' ? 'mark covered'
-          : (st === 'extract-failed' || st === 'fetch-skipped' || st === 'not-relevant') ? 'mark closed' : 'mark',
-        statusText: st === 'assured' ? ('Assured' + (row.observationCount ? ' (' + row.observationCount + ')' : ''))
-          : humanise(st),
-        url: row.url || ''
-      };
-    }) : []);
+    var liveRows = buildLiveSourceRows(j, pipe);
 
     if (liveRows.length) {
       var srcSec = el('section', 'analysis-block');
       add(srcSec, C.sectionHead('Sources in pipeline', 'h3', el('span', 'meta', plural(liveRows.length, 'source'))));
-      var table = el('table', 'analyses-table');
+      var table = el('table', 'analyses-table pipeline-sources-table');
+      var colgroup = el('colgroup');
+      ['col-source', 'col-publisher', 'col-status', 'col-action'].forEach(function (cls) {
+        colgroup.appendChild(el('col', cls));
+      });
+      table.appendChild(colgroup);
       var thead = el('thead');
       var hr = el('tr');
-      ['Source', 'Publisher', 'Status', 'Link'].forEach(function (col) {
+      ['Source', 'Publisher', 'Status', 'Details'].forEach(function (col) {
         var th = el('th', null, col);
         th.setAttribute('scope', 'col');
         hr.appendChild(th);
@@ -1108,11 +1351,18 @@
       table.appendChild(thead);
       var tbody = el('tbody');
       liveRows.forEach(function (row) {
-        var tr = el('tr');
-        var linkTd = el('td');
-        var linkNode = sourceAccessLink(j, row.url, /^https?:\/\//i.test(row.url || '') ? 'Open article' : 'Read report');
-        if (linkNode) linkTd.appendChild(linkNode);
-        add(tr, el('td', null, row.title), el('td', 'meta', row.publisher), add(el('td'), el('span', row.statusCls, row.statusText)), linkTd);
+        var tr = el('tr', 'source-row-clickable');
+        var openInspector = function () {
+          if (C.openSourceInspector) C.openSourceInspector({ id: row.id, url: row.url, title: row.title });
+        };
+        tr.addEventListener('click', function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest('a, button')) return;
+          openInspector();
+        });
+        var actTd = el('td');
+        var inspectBtn = C.linkButton('Inspect', openInspector);
+        actTd.appendChild(inspectBtn);
+        add(tr, el('td', null, row.title), el('td', 'meta', row.publisher), add(el('td'), el('span', row.statusCls, row.statusText)), actTd);
         tbody.appendChild(tr);
       });
       table.appendChild(tbody);
@@ -1791,7 +2041,7 @@
     if (rawErr && reasonText !== rawErr) reasonEl.title = rawErr;
     add(box, headRefresh, reasonEl);
     var regen = C.actButton('Regenerate memo automatically', 'btn-primary', function () {
-      C.postAction({ action: 'run-pipeline', runId: state.runId, reviewerId: C.analyst(), maxExternalArticles: maxExternalBudget() }, 'Running automated pipeline');
+      C.postAction(pipelinePayload(), 'Running automated pipeline');
     }, true);
     add(box, add(el('div', 'btn-row'), regen));
     return box;
@@ -2351,7 +2601,7 @@
     add(auto, C.sectionHead('Automated pipeline', 'h3'),
       el('p', null, 'Runs or resumes the automated evidence-to-memo pipeline under the approved research plan.'),
       C.actButton('Run automated pipeline', 'btn-secondary', function () {
-        C.postAction({ action: 'run-pipeline', runId: state.runId, reviewerId: C.analyst(), maxExternalArticles: maxExternalBudget() })
+        C.postAction(pipelinePayload())
           .then(function (res) { if (res && res.ok) C.navigate('review'); });
       }, true));
 

@@ -1441,3 +1441,352 @@ test("runPipeline executes governed organizational relevance stage, renders Impl
   }
 });
 
+test("runPipeline in testMode completes end-to-end without SEERIST_API_KEY or external network calls and marks [TEST] provenance", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "run-pipeline-test-mode-"));
+  const savedSeeristKey = process.env.SEERIST_API_KEY;
+  delete process.env.SEERIST_API_KEY;
+  try {
+    const runId = "analysis-2026-testmode";
+    const runDir = resolve(root, runId);
+    const approvedAt = "2026-03-15T09:00:00.000Z";
+    const analystId = "FDIHR";
+    const thesis = "Assess maritime cable and port security readiness across Baltic corridors.";
+
+    const scope = approveMemoScope(
+      {
+        id: "scope-tm",
+        runId,
+        version: 1,
+        status: "proposed",
+        purpose: { value: "Exercise pipeline in Test mode without a Seerist API key.", origin: "human" },
+        researchThesis: { value: thesis, origin: "human" },
+        threatTopic: { value: "Subsea & port security", origin: "human" },
+        audience: { value: "CTI Leadership", origin: "human" },
+        geographies: { value: ["Denmark", "Poland"], origin: "human" },
+        timeWindow: {
+          value: { from: "2026-03-01T00:00:00.000Z", to: "2026-03-20T23:59:59.999Z" },
+          origin: "human"
+        },
+        requestedOutput: { value: "memo", origin: "human" }
+      },
+      analystId,
+      approvedAt
+    );
+    assert.ok(scope.ok);
+    const scopePath = resolve(runDir, "memo-scopes", "scope-tm", "v1", "approved-memo-scope.json");
+    await mkdir(dirname(scopePath), { recursive: true });
+    await writeFile(scopePath, `${JSON.stringify(scope.value, null, 2)}\n`, "utf8");
+    const scopeArtifact = await loadJsonArtifact(scopePath);
+
+    const question = approveResearchQuestion(
+      {
+        id: "rq-tm",
+        runId,
+        scopeVersion: 1,
+        researchThesis: thesis,
+        status: "proposed",
+        question: "What simulated indicators track maritime cable and port readiness in the Baltic region?",
+        rationale: "Verify full pipeline stages in Test mode.",
+        geographies: ["Denmark", "Poland"],
+        timeWindow: scope.value.timeWindow.value
+      },
+      { ...scope.value, ...scopeArtifact.binding },
+      analystId,
+      approvedAt
+    );
+    assert.ok(question.ok);
+    const questionPath = resolve(runDir, "research-questions", "rq-tm", "approved-research-question.json");
+    await mkdir(dirname(questionPath), { recursive: true });
+    await writeFile(questionPath, `${JSON.stringify(question.value, null, 2)}\n`, "utf8");
+    const questionArtifact = await loadJsonArtifact(questionPath);
+
+    const proposalPath = resolve(runDir, "requirements", "proposal-tm.json");
+    await mkdir(dirname(proposalPath), { recursive: true });
+    const proposal = {
+      proposalId: "req-prop-tm",
+      questionId: question.value.id,
+      runId,
+      requirements: [
+        { irId: "ir-01", text: "What port and maritime monitoring advisories were reported?" },
+        { irId: "ir-02", text: "What attribution caveats or competing explanations remain?" }
+      ]
+    };
+    await writeFile(proposalPath, `${JSON.stringify(proposal, null, 2)}\n`, "utf8");
+    const proposalArtifact = await loadJsonArtifact(proposalPath);
+    const approvedReq = approveRequirements({
+      proposalValue: proposal,
+      proposalArtifactRef: proposalArtifact.binding.artifactRef,
+      proposalArtifactSha256: proposalArtifact.binding.artifactSha256,
+      researchQuestionValue: { ...question.value, ...questionArtifact.binding },
+      reviewerId: analystId,
+      approvedAt
+    });
+    assert.ok(approvedReq.ok);
+    const reqPath = resolve(runDir, "requirements", approvedReq.value.proposalId, "approved-requirements.json");
+    await mkdir(dirname(reqPath), { recursive: true });
+    await writeFile(reqPath, `${JSON.stringify(approvedReq.value, null, 2)}\n`, "utf8");
+
+    const discoveryPlanPath = resolve(runDir, "proposals", `${runId}-dp-01.json`);
+    await mkdir(dirname(discoveryPlanPath), { recursive: true });
+    await writeFile(
+      discoveryPlanPath,
+      `${JSON.stringify(
+        {
+          id: `${runId}-dp-01`,
+          runId,
+          researchQuestionId: question.value.id,
+          provider: "seerist",
+          endpoint: "/v1/wod",
+          queries: [{ id: "q-01", search: "Baltic port cable readiness", sources: "news,analysis" }],
+          autoExpandGeography: true,
+          rankingTerms: ["Baltic", "port", "cable", "readiness", "Denmark", "Poland"],
+          pageSize: 20,
+          maxPagesPerQuery: 1,
+          maxApiCalls: 6,
+          maxResults: 20,
+          minimumScore: 1
+        },
+        null,
+        2
+      )}\n`,
+      "utf8"
+    );
+
+    await writeFile(
+      resolve(root, ".copilot-settings.json"),
+      `${JSON.stringify(
+        {
+          model: "model-default",
+          stages: {
+            relevance: { provider: "github-copilot-sdk", model: "model-relevance" },
+            extract: { provider: "github-copilot-sdk", model: "model-extract" },
+            build: { provider: "github-copilot-sdk", model: "model-build" },
+            challenge: { provider: "github-copilot-sdk", model: "model-challenge" },
+            "key-judgements": { provider: "github-copilot-sdk", model: "model-selection" },
+            "memo-writer": { provider: "github-copilot-sdk", model: "model-writer" }
+          }
+        },
+        null,
+        2
+      )}\n`,
+      "utf8"
+    );
+
+    const runModel = async (input: unknown) => {
+      const call = input as { action: string; model?: string; prompt?: { system?: string; user?: string } };
+      if (call.action === "models") {
+        return {
+          models: [
+            { id: "model-default" },
+            { id: "model-relevance" },
+            { id: "model-extract" },
+            { id: "model-build" },
+            { id: "model-challenge" },
+            { id: "model-selection" },
+            { id: "model-writer" }
+          ]
+        };
+      }
+      const startedAt = new Date().toISOString();
+      const completedAt = new Date(Date.now() + 5).toISOString();
+      const files = await allFiles(runDir);
+
+      if (call.model === "model-relevance") {
+        const reqFiles = files.filter((f) => basename(f) === "question-relevance-request.json");
+        const loaded = await Promise.all(reqFiles.map(readJson));
+        const match = loaded
+          .sort((a, b) => Date.parse(b.preparedAt) - Date.parse(a.preparedAt))
+          .find((r) => validateQuestionRelevanceRequest(r).ok);
+        assert.ok(match);
+        const seg =
+          match.sourceDocument.segments.find((s: { kind: string; text: string }) => s.kind === "paragraph" && !s.text.startsWith("[TEST MODE")) ??
+          match.sourceDocument.segments[0];
+        return {
+          invocationId: `tm-rel-${Math.random().toString(16).slice(2, 6)}`,
+          provider: "github-copilot-sdk",
+          model: call.model,
+          startedAt,
+          completedAt,
+          freshSession: true,
+          content: JSON.stringify({
+            verdict: "relevant",
+            rationale: "Simulated fixture directly covers Baltic port and cable readiness.",
+            support: [{ segment: seg.id, quote: String(seg.text).slice(0, 56), relationToQuestion: "Covers Baltic readiness." }],
+            limitations: ["Test mode simulated fixture."]
+          })
+        };
+      }
+
+      if (call.model === "model-extract") {
+        const extFiles = files.filter((f) => basename(f) === "extract-request.json");
+        const extLoaded = await Promise.all(extFiles.map(readJson));
+        const extMatch = extLoaded.find((r) => JSON.stringify(r.prompt) === JSON.stringify(call.prompt));
+        assert.ok(extMatch);
+        const sourceDoc = await readJson(resolve(extMatch.lineage.sourceDocument.artifactRef));
+        const paragraphs = sourceDoc.segments.filter(
+          (s: { kind: string; text: string }) => s.kind === "paragraph" && !s.text.startsWith("[TEST MODE")
+        );
+        const seg1 = paragraphs[0] ?? sourceDoc.segments[0];
+        const seg2 = paragraphs[1] ?? seg1;
+        const q1 = String(seg1.text).slice(0, Math.min(120, String(seg1.text).length)).trim();
+        const q2 = String(seg2.text).slice(0, Math.min(120, String(seg2.text).length)).trim();
+        return {
+          invocationId: `tm-ext-${Math.random().toString(16).slice(2, 6)}`,
+          provider: "github-copilot-sdk",
+          model: call.model,
+          startedAt,
+          completedAt,
+          freshSession: true,
+          content: JSON.stringify({
+            observations: [
+              {
+                segment: String(seg1.ordinal + 1).padStart(2, "0"),
+                quote: q1,
+                text: q1,
+                claimKind: "event",
+                attribution: { kind: "direct" },
+                irIds: ["ir-01"]
+              },
+              ...(seg2.id !== seg1.id
+                ? [
+                    {
+                      segment: String(seg2.ordinal + 1).padStart(2, "0"),
+                      quote: q2,
+                      text: q2,
+                      claimKind: "statement",
+                      attribution: { kind: "attributed", attributedTo: "Regional authorities" },
+                      irIds: ["ir-02"]
+                    }
+                  ]
+                : [])
+            ],
+            dispositions: [
+              { irId: "ir-01", disposition: "covered" },
+              { irId: "ir-02", disposition: seg2.id !== seg1.id ? "covered" : "silent" }
+            ]
+          })
+        };
+      }
+
+      if (call.model === "model-build") {
+        const reqFiles = files.filter((f) => f.endsWith("build-request.json"));
+        const parsed = validateSynthesisBuildRequest((await Promise.all(reqFiles.map(readJson)))[0]);
+        assert.ok(parsed.ok);
+        const eventAliases = parsed.value.observations
+          .filter((o) => o.claimKind === "event")
+          .map((o) => o.alias);
+        return {
+          invocationId: "tm-build-1",
+          provider: "github-copilot-sdk",
+          model: call.model,
+          startedAt,
+          completedAt,
+          freshSession: true,
+          content: JSON.stringify({
+            claims: [
+              {
+                statement: "Simulated Baltic monitoring advisories tracked heightened port and subsea cable readiness across Denmark and Poland.",
+                kind: "reported-fact",
+                supportAliases: (eventAliases.length > 0 ? eventAliases : parsed.value.observations.map((o) => o.alias)).slice(0, 3),
+                confidence: { level: "low", rationale: "Simulated test-mode multi-source fixture." }
+              }
+            ]
+          })
+        };
+      }
+
+      if (call.model === "model-challenge") {
+        const reqFiles = files.filter((f) => f.endsWith("challenge-request.json"));
+        const parsed = validateChallengeRequest((await Promise.all(reqFiles.map(readJson)))[0]);
+        assert.ok(parsed.ok);
+        return {
+          invocationId: "tm-chal-1",
+          provider: "github-copilot-sdk",
+          model: call.model,
+          startedAt,
+          completedAt,
+          freshSession: true,
+          content: JSON.stringify({
+            claims: parsed.value.claims.map((claim) => ({
+              claim: claim.claimAlias,
+              checks: parsed.value.checklist.map((check) => ({ item: check.check, result: "none" }))
+            }))
+          })
+        };
+      }
+
+      if (call.model === "model-selection") {
+        const reqFiles = files.filter((f) => basename(f) === "key-judgement-request.json");
+        const match = (await Promise.all(reqFiles.map(readJson)))[0];
+        const selections = Object.entries(match.eligibility.eligibleAliasesByRequirement)
+          .filter(([, aliases]) => Array.isArray(aliases) && aliases.length > 0)
+          .map(([requirementId, aliases]) => ({
+            requirementId,
+            claim: (aliases as string[])[0]!,
+            judgementText: "Simulated Baltic advisories indicate heightened port and subsea cable monitoring readiness."
+          }));
+        return {
+          invocationId: "tm-kj-1",
+          provider: "github-copilot-sdk",
+          model: call.model,
+          startedAt,
+          completedAt,
+          freshSession: true,
+          content: JSON.stringify({ selections, omissions: [] })
+        };
+      }
+
+      // Note: model-writer is called first for optional fixture drafting (returning statements: [] triggers deterministic fixture fallback) and later for memo prose.
+      return {
+        invocationId: "tm-writer",
+        provider: "github-copilot-sdk",
+        model: call.model ?? "model-writer",
+        startedAt,
+        completedAt,
+        freshSession: true,
+        content: JSON.stringify({ statements: [] })
+      };
+    };
+
+    // Execute WITHOUT seeristApiKey, fetchSeerist, or fetchArticle!
+    const status = await runPipeline(root, runId, {
+      analystId,
+      maxExternalArticles: 4,
+      testMode: true,
+      effects: {
+        runModel: runModel as never
+      }
+    });
+
+    assert.equal(status.state, "memo-review", status.error ?? "expected memo-review");
+    assert.equal(status.testMode, true);
+    assert.equal(status.counts.seeristAnalysisFound, 1);
+    assert.equal(status.counts.externalArticlesCaptured, 2);
+    assert.equal(status.counts.sourcesAssured, 3);
+    assert.ok(status.sources.every((row) => row.title.startsWith("[TEST] ")));
+
+    const persistedFixtures = await readJson(resolve(runDir, "pipeline", "test-fixtures.json"));
+    assert.equal(persistedFixtures.schemaVersion, "pipeline-test-fixtures-v1");
+
+    const discoveryResults = await readJson(
+      resolve(runDir, "discoveries", `${runId}-dp-01`, "discovery-results.json")
+    );
+    assert.equal(discoveryResults.testMode, true);
+
+    const seeristSnapshot = await readJson(
+      resolve(runDir, "seerist-admissions", "seerist-test-seerist-ana-01", "approved-evidence-snapshot.json")
+    );
+    assert.ok(
+      seeristSnapshot.item.limitations.some((line: string) => line.includes("TEST MODE: Simulated Seerist fixture"))
+    );
+
+    const published = await approveAndPublishMemo(root, runId, status.memoId!, analystId);
+    assert.equal(published.publishedBy, analystId);
+  } finally {
+    if (savedSeeristKey === undefined) delete process.env.SEERIST_API_KEY;
+    else process.env.SEERIST_API_KEY = savedSeeristKey;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+

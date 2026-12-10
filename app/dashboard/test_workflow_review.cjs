@@ -891,3 +891,377 @@ test('top-level 7-step process bar tracks New analysis, live AI stages monotonic
   assert.equal(bar.hidden, true);
   dom.window.close();
 });
+
+test('top-bar Test checkbox persists to localStorage, injects testMode into actions, and badges pipelineWindow', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4318/#/review', runScripts: 'outside-only' });
+  const postedBodies = [];
+  dom.window.fetch = async (url, opts) => {
+    if (url === '/api/action') {
+      postedBodies.push(JSON.parse(opts.body));
+      return { ok: true, json: async () => ({ ok: true, pipelineStatus: { status: 'running' } }) };
+    }
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ enabled: false }) };
+    if (url === '/api/copilot-settings') return { ok: true, json: async () => ({ settings: { model: 'gpt-5', stages: {} }, workflow: [] }) };
+    return { ok: true, json: async () => ({}), text: async () => JSON.stringify({ runId: 'fixture', availableRuns: [], counts: { files: 0, events: 0, steps: 0 }, audit: { files: [], events: [], steps: [] }, stages: { stages: [] }, journey: { brief: { scope: { status: 'approved', audience: 'Leadership' }, question: { id: 'rq-1', text: 'Test question?' }, requirements: [{ irId: 'ir-1', text: 'Req' }], framed: true }, sources: [], leads: [], rounds: [], memo: null }, pipeline: { status: 'idle', maxExternalArticles: 6 } }) };
+  };
+  dom.window.requestAnimationFrame = cb => cb();
+  dom.window.setInterval = () => 1;
+  dom.window.setTimeout = () => 1;
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  const testBox = dom.window.document.getElementById('test-mode');
+  const testWrap = dom.window.document.getElementById('test-mode-wrap');
+  const analystIn = dom.window.document.getElementById('analyst-id');
+  analystIn.value = 'FDIHR';
+  analystIn.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+  assert.ok(testBox, 'Expected #test-mode checkbox in topbar');
+  assert.equal(testBox.checked, false);
+  assert.equal(dom.window.CTI.testMode(), false);
+
+  testBox.checked = true;
+  testBox.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.equal(dom.window.CTI.testMode(), true);
+  assert.equal(dom.window.localStorage.getItem('cti_test_mode'), '1');
+  assert.equal(testWrap.classList.contains('is-active'), true);
+  assert.match(dom.window.document.getElementById('pane-memo').textContent, /Test mode \(no Seerist key\)/);
+
+  const runBtn = [...dom.window.document.querySelectorAll('#pane-memo button')].find(b => b.textContent === 'Generate memo automatically');
+  assert.ok(runBtn);
+  runBtn.click();
+  for (let i = 0; i < 6; i++) await new Promise(setImmediate);
+  assert.equal(postedBodies.length, 1);
+  assert.equal(postedBodies[0].action, 'run-pipeline');
+  assert.equal(postedBodies[0].testMode, true);
+  dom.window.close();
+});
+
+test('Edit research plan from failed Step 3 pipelineWindow navigates to #/new with pre-populated plan, open scope drawer, and fresh revision runId', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4318/#/review', runScripts: 'outside-only' });
+  const { document, Event } = dom.window;
+  document.body.setAttribute('data-run-id', 'baltic-cable-2026-12');
+
+  const runPayload = {
+    runId: 'baltic-cable-2026-12',
+    availableRuns: [
+      { runId: 'baltic-cable-2026-12', status: 'failed' },
+      { runId: 'baltic-cable-2026-12-2', status: 'failed' }
+    ],
+    counts: { files: 4, events: 4, steps: 3 },
+    audit: { files: [], events: [], steps: [] },
+    stages: { stages: [] },
+    panel1: { stages: [] },
+    synthesis: [],
+    sources: [],
+    exceptions: [],
+    files: [],
+    events: [],
+    pipeline: {
+      schemaVersion: 'pipeline-status-v1',
+      state: 'failed',
+      workerActive: false,
+      currentStage: 'relevance',
+      error: 'No in-window sources passed relevance screening (late-2026 window missed December 2025 incident).',
+      maxExternalArticles: 8
+    },
+    journey: {
+      brief: {
+        scope: {
+          status: 'approved',
+          approvedBy: 'FDIHR',
+          researchThesis: 'Did the December 2025 Baltic subsea cable outage stem from deliberate anchor dragging?',
+          purpose: 'Brief security leadership on December 2025 Baltic subsea infrastructure sabotage.',
+          threatTopic: 'Baltic subsea cable sabotage',
+          audience: 'Executive security committee',
+          geographies: ['Baltic Sea', 'Finland'],
+          from: '2026-10-10T00:00:00.000Z',
+          to: '2026-12-09T23:59:59.999Z',
+          requestedOutput: 'brief',
+          includeOrganizationalRelevance: false,
+          relPath: 'memo-scopes/s1/v1/approved-memo-scope.json'
+        },
+        question: {
+          id: 'rq-01',
+          question: 'What verified evidence links the December 2025 Baltic cable outage to deliberate anchor dragging?',
+          rationale: 'Tests attribution and intent behind the subsea outage.',
+          approvedBy: 'FDIHR',
+          relPath: 'research-questions/rq-01/approved-research-question.json'
+        },
+        requirements: [
+          { irId: 'ir-01', text: 'What official maritime investigations identified the vessel involved?' },
+          { irId: 'ir-02', text: 'What technical or AIS anomalies preceded the cable rupture?' }
+        ],
+        discoveries: [
+          {
+            planId: 'dp-01',
+            relPath: 'discoveries/dp-01/discovery-results.json',
+            apiCalls: 3,
+            candidateCount: 0,
+            queries: ['baltic cable outage', 'finland subsea anchor', 'vessel ais anomaly'],
+            rankingTerms: ['baltic', 'subsea', 'anchor', 'finland'],
+            minimumScore: 5
+          }
+        ],
+        framed: true
+      },
+      sources: [],
+      leads: [],
+      rounds: [],
+      memo: null
+    }
+  };
+
+  dom.window.fetch = async (url) => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ enabled: false }) };
+    if (url === '/api/copilot-settings') return { ok: true, json: async () => ({ settings: { model: 'gpt-5', stages: {} }, workflow: [] }) };
+    return { ok: true, json: async () => runPayload, text: async () => JSON.stringify(runPayload) };
+  };
+  dom.window.requestAnimationFrame = cb => cb();
+  dom.window.setInterval = () => 1;
+  dom.window.setTimeout = () => 1;
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  const memoButtons = [...document.querySelectorAll('#pane-memo button')].map(b => b.textContent);
+  assert.ok(memoButtons.includes('Resume automated pipeline'));
+  assert.ok(memoButtons.includes('Edit research plan'));
+
+  const editBtn = [...document.querySelectorAll('#pane-memo button')].find(b => b.textContent === 'Edit research plan');
+  editBtn.click();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  assert.equal(dom.window.location.hash, '#/new');
+  assert.equal(document.getElementById('pane-brief').hidden, false);
+  assert.equal(document.getElementById('brief-new').hidden, false);
+  assert.equal(document.getElementById('in-run-id').value, 'baltic-cable-2026-12-3');
+  assert.equal(document.getElementById('run-id-hint').textContent, 'Available.');
+  assert.equal(document.getElementById('in-question').value, 'Did the December 2025 Baltic subsea cable outage stem from deliberate anchor dragging?');
+  assert.equal(document.getElementById('in-purpose').value, 'Brief security leadership on December 2025 Baltic subsea infrastructure sabotage.');
+  assert.equal(document.getElementById('in-topic').value, 'Baltic subsea cable sabotage');
+  assert.equal(document.getElementById('in-geo').value, 'Baltic Sea, Finland');
+  assert.equal(document.getElementById('in-audience').value, 'Executive security committee');
+  assert.equal(document.getElementById('in-output').value, 'brief');
+  assert.equal(document.getElementById('in-from').value, '2026-10-10');
+  assert.equal(document.getElementById('in-to').value, '2026-12-09');
+  assert.equal(document.getElementById('in-org-relevance').checked, false);
+  assert.equal(document.getElementById('in-max-external').value, '8');
+  assert.equal(document.getElementById('plan-scope').open, true);
+  assert.equal(document.activeElement.id, 'in-from');
+  assert.equal([...document.querySelectorAll('[data-window-days]')].every(b => b.getAttribute('aria-pressed') === 'false'), true);
+
+  assert.equal(document.getElementById('generated-plan').hidden, false);
+  assert.equal(document.querySelectorAll('#generated-plan-questions .plan-question').length, 2);
+  assert.equal(document.getElementById('in-disc-queries').value, 'baltic cable outage\nfinland subsea anchor\nvessel ais anomaly');
+  assert.equal(document.getElementById('in-disc-terms').value, 'baltic, subsea, anchor, finland');
+  assert.equal(document.getElementById('in-disc-score').value, '5');
+  assert.match(document.getElementById('draft-question-status').textContent, /Loaded plan from baltic-cable-2026-12/);
+
+  // Adjusting the date window to December 2025 naturally invalidates the stale generated plan for clean regeneration
+  const fromIn = document.getElementById('in-from');
+  fromIn.value = '2025-12-01';
+  fromIn.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(document.getElementById('generated-plan').hidden, true);
+  assert.match(document.getElementById('draft-question-status').textContent, /Thesis or scope changed\. Generate a new plan to match\./);
+  assert.equal(document.getElementById('btn-draft-question').textContent, 'Generate research plan');
+  dom.window.close();
+});
+
+test('renderApproved on #/intent renders Edit research plan and increments -vN runId revisions cleanly', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4318/#/intent', runScripts: 'outside-only' });
+  const { document, Event } = dom.window;
+  document.body.setAttribute('data-run-id', 'poland-rail-v2');
+
+  const runPayload = {
+    runId: 'poland-rail-v2',
+    availableRuns: [{ runId: 'poland-rail-v2', status: 'intent-approved' }],
+    counts: { files: 3, events: 3, steps: 3 },
+    audit: { files: [], events: [], steps: [] },
+    stages: { stages: [] },
+    panel1: { stages: [] },
+    synthesis: [],
+    sources: [],
+    exceptions: [],
+    files: [],
+    events: [],
+    journey: {
+      brief: {
+        scope: {
+          status: 'approved',
+          approvedBy: 'FDIHR',
+          researchThesis: 'Did Polish rail sabotage warnings disrupt freight corridors?',
+          purpose: 'Assess freight disruption risk.',
+          threatTopic: 'Polish rail sabotage',
+          audience: 'Operations leadership',
+          geographies: ['Poland'],
+          from: '2026-11-01',
+          to: '2026-11-30',
+          requestedOutput: 'memo',
+          includeOrganizationalRelevance: true,
+          relPath: 'memo-scopes/s1/v1/approved-memo-scope.json'
+        },
+        question: {
+          id: 'rq-01',
+          question: 'Did November 2026 sabotage warnings disrupt Polish rail freight?',
+          rationale: 'Evaluates operational freight impact.',
+          approvedBy: 'FDIHR',
+          relPath: 'research-questions/rq-01/approved-research-question.json'
+        },
+        requirements: [{ irId: 'ir-01', text: 'Which corridors faced police readiness measures?' }],
+        discoveries: [],
+        framed: true
+      },
+      sources: [],
+      leads: [],
+      rounds: [],
+      memo: null
+    }
+  };
+
+  dom.window.fetch = async (url) => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ enabled: false }) };
+    if (url === '/api/copilot-settings') return { ok: true, json: async () => ({ settings: { model: 'gpt-5', stages: {} }, workflow: [] }) };
+    return { ok: true, json: async () => runPayload, text: async () => JSON.stringify(runPayload) };
+  };
+  dom.window.requestAnimationFrame = cb => cb();
+  dom.window.setInterval = () => 1;
+  dom.window.setTimeout = () => 1;
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  const editBtn = [...document.querySelectorAll('#brief-run button')].find(b => b.textContent === 'Edit research plan');
+  assert.ok(editBtn, 'Expected Edit research plan button on #/intent approved plan view');
+  editBtn.click();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  assert.equal(dom.window.location.hash, '#/new');
+  assert.equal(document.getElementById('in-run-id').value, 'poland-rail-3');
+  assert.equal(document.getElementById('run-id-hint').textContent, 'Available.');
+  assert.equal(document.getElementById('in-geo').value, 'Poland');
+  assert.equal(document.getElementById('in-from').value, '2026-11-01');
+  assert.equal(document.getElementById('in-to').value, '2026-11-30');
+  assert.equal(document.getElementById('plan-scope').open, true);
+  assert.equal(document.activeElement.id, 'in-from');
+  dom.window.close();
+});
+
+test('Step 3 #/review deduplicates lead + captured rows and opens Source Inspector drawer on row click', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:4317/?run=analysis-2026-12-2#/review', runScripts: 'outside-only' });
+  const { document } = dom.window;
+
+  const sharedUrl = 'https://www.reuters.com/world/test-fixture-4a8a421897-dispatch-01';
+  const runPayload = {
+    runId: 'analysis-2026-12-2',
+    availableRuns: [{ runId: 'analysis-2026-12-2', status: 'failed' }],
+    panel1: { stages: [] },
+    synthesis: [],
+    sources: [],
+    exceptions: [],
+    files: [],
+    events: [],
+    counts: { leads: 2, capturedSources: 2, assuredSources: 1, claims: 0, files: 0, events: 0 },
+    pipeline: {
+      status: 'failed',
+      currentStage: 'relevance',
+      testMode: true,
+      error: 'No discovered sources passed time-window and relevance checks.',
+      counts: { discoveredCandidates: 2, seeristAnalysisFound: 1, externalArticlesCaptured: 1, sourcesAssured: 1, claimsBuilt: 0 },
+      sources: [
+        { id: 'seerist-test-seerist-ana-01', kind: 'seerist-analysis', title: '[TEST] Analytical brief', publisherHost: 'app.seerist.com', status: 'gap-logged' },
+        { id: 'article-59563fe59c4f', kind: 'external-article', title: '[TEST] Wire dispatch', url: sharedUrl, publisherHost: 'www.reuters.com', status: 'assured', observationCount: 2 }
+      ]
+    },
+    journey: {
+      brief: {
+        scope: { researchThesis: 'Poland incident', geographies: ['Poland'], audience: 'Leadership', requestedOutput: 'memo', from: '2025-12-01', to: '2025-12-31' },
+        question: { question: 'Did a cyber incident hit Polish infrastructure in December 2025?', rationale: 'Verify reporting' },
+        requirements: [{ irId: 'ir-01', text: 'What disruptions were reported?' }],
+        discoveries: [],
+        framed: true
+      },
+      sources: [
+        { id: 'test-seerist-ana-01', title: '[TEST] Analytical brief', publisher: '', url: '', state: 'pending', current: { key: 'retrieve', label: 'RSS source' }, lead: { sourceType: 'analysis' } },
+        { id: 'test-seerist-news-01', title: '[TEST] Wire dispatch', publisher: '', url: sharedUrl, state: 'pending', current: { key: 'retrieve', label: 'RSS source' }, lead: { sourceType: 'news', sourceUrl: sharedUrl } },
+        { id: 'article-59563fe59c4f', title: '[TEST] Wire dispatch', publisher: 'www.reuters.com', url: sharedUrl, state: 'done', current: { key: 'admit', label: 'Admitted' } }
+      ],
+      leads: [],
+      rounds: [],
+      memo: null
+    }
+  };
+
+  let fetchedSourceUrl = '';
+  dom.window.fetch = async (url) => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ enabled: false }) };
+    if (url === '/api/copilot-settings') return { ok: true, json: async () => ({ settings: { model: 'gpt-5', stages: {} }, workflow: [] }) };
+    if (String(url).startsWith('/api/source?')) {
+      fetchedSourceUrl = String(url);
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'article-59563fe59c4f',
+          title: '[TEST] Wire dispatch',
+          publisher: 'www.reuters.com',
+          url: sharedUrl,
+          isSimulatedUrl: true,
+          testMode: true,
+          publishedAt: '2025-12-18T10:00:00Z',
+          status: 'assured',
+          discovery: { score: 9, tier: 3, tierLabel: 'Tier 3 · Wire', matchedTerms: ['Poland'] },
+          capture: { state: 'captured', charCount: 412, summary: '', text: 'Polish heating operators logged SCADA anomalies on 18 December 2025.', failureReason: '' },
+          relevance: { verdict: 'relevant', rationale: 'Directly addresses December 2025 Polish operator incidents.', model: 'claude-haiku-5.5', support: [{ quote: 'Polish heating operators logged SCADA anomalies', relationToQuestion: 'Confirms incident report.' }], limitations: [] },
+          assurance: { status: 'assured', observationCount: 1, observations: [{ observationId: 'obs-1', quote: 'Polish heating operators logged SCADA anomalies on 18 December 2025.', text: '', claimKind: 'event', attribution: 'direct', attributedTo: '', irIds: ['ir-01'], irQuestions: [{ irId: 'ir-01', text: 'What disruptions were reported?' }] }] }
+        })
+      };
+    }
+    return { ok: true, json: async () => runPayload, text: async () => JSON.stringify(runPayload) };
+  };
+  dom.window.requestAnimationFrame = cb => cb();
+  dom.window.setInterval = () => 1;
+  dom.window.setTimeout = () => 1;
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_view.js'), 'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(__dirname, 'run_panes.js'), 'utf8'));
+  document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  // Question is promoted to the h2 page heading on Step 3 (#/review without memo), and duplicate .process-live strip is suppressed
+  assert.equal(document.querySelector('#run-head h2').textContent, 'Did a cyber incident hit Polish infrastructure in December 2025?');
+  assert.equal(document.querySelector('#process-bar .process-live'), null, 'Expected .process-live suppressed when .pipeline-card is mounted');
+
+  // 3 raw entries (Seerist + duplicate lead + captured article) collapse into 2 deduplicated rows with publishers filled
+  const rows = [...document.querySelectorAll('.pipeline-sources-table tbody tr')];
+  assert.equal(rows.length, 2, 'Expected duplicate URL lead + article rows to collapse into 1 row');
+  assert.match(rows[0].textContent, /app\.seerist\.com/);
+  assert.match(rows[1].textContent, /www\.reuters\.com/);
+  assert.match(rows[1].textContent, /Assured \(2\)/);
+
+  // Clicking the row opens the Source Inspector sheet with quotes, relevance rationale, and captured text
+  rows[1].click();
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+
+  assert.match(fetchedSourceUrl, /id=article-59563fe59c4f/);
+  const sheet = document.getElementById('artifact-sheet');
+  assert.equal(sheet.hidden, false);
+  assert.equal(document.getElementById('viewer-heading').textContent, 'Source inspector');
+  assert.match(sheet.textContent, /Verified verbatim quotes/);
+  assert.match(sheet.textContent, /Directly addresses December 2025 Polish operator incidents/);
+  assert.match(sheet.textContent, /Polish heating operators logged SCADA anomalies/);
+  dom.window.close();
+});
+
+
+
