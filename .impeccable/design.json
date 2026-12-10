@@ -1,0 +1,765 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T12:55:20.770+01:00",
+  "title": "Design System: CTI Workbench",
+  "extensions": {
+    "colorMeta": {
+      "blue-sky": {
+        "role": "primary",
+        "displayName": "Blue Sky",
+        "canonical": "#005aff",
+        "tonalRamp": [
+          "oklch(22% 0.09 262)",
+          "oklch(34% 0.16 262)",
+          "oklch(46% 0.22 262)",
+          "#005aff",
+          "#4ba6f7",
+          "#96c8f0",
+          "#cbe3f8",
+          "#e5f1fb"
+        ]
+      },
+      "blue-sky-mid": {
+        "role": "primary",
+        "displayName": "Blue Sky Mid",
+        "canonical": "#4ba6f7",
+        "tonalRamp": [
+          "oklch(20% 0.05 245)",
+          "oklch(32% 0.08 245)",
+          "oklch(46% 0.11 245)",
+          "oklch(58% 0.13 245)",
+          "#4ba6f7",
+          "#96c8f0",
+          "#cbe3f8",
+          "#e5f1fb"
+        ]
+      },
+      "blue-sky-soft": {
+        "role": "primary",
+        "displayName": "Blue Sky Soft",
+        "canonical": "#96c8f0",
+        "tonalRamp": [
+          "oklch(20% 0.04 240)",
+          "oklch(32% 0.06 240)",
+          "oklch(46% 0.08 240)",
+          "oklch(60% 0.09 240)",
+          "oklch(72% 0.08 240)",
+          "#96c8f0",
+          "#cbe3f8",
+          "#e5f1fb"
+        ]
+      },
+      "blue-sky-band": {
+        "role": "primary",
+        "displayName": "Blue Sky Band",
+        "canonical": "#cbe3f8",
+        "tonalRamp": [
+          "oklch(22% 0.03 240)",
+          "oklch(34% 0.04 240)",
+          "oklch(48% 0.05 240)",
+          "oklch(62% 0.06 240)",
+          "oklch(76% 0.05 240)",
+          "#96c8f0",
+          "#cbe3f8",
+          "#e5f1fb"
+        ]
+      },
+      "blue-sky-tint": {
+        "role": "primary",
+        "displayName": "Blue Sky Tint",
+        "canonical": "#e5f1fb",
+        "tonalRamp": [
+          "oklch(22% 0.02 240)",
+          "oklch(35% 0.03 240)",
+          "oklch(50% 0.04 240)",
+          "oklch(64% 0.04 240)",
+          "oklch(78% 0.04 240)",
+          "#cbe3f8",
+          "#e5f1fb",
+          "oklch(97% 0.01 240)"
+        ]
+      },
+      "night-sky": {
+        "role": "secondary",
+        "displayName": "Night Sky",
+        "canonical": "#1f3144",
+        "tonalRamp": [
+          "#172534",
+          "#1a2a3b",
+          "#1f3144",
+          "#26394d",
+          "#576573",
+          "#8f98a1",
+          "#c7ccd0",
+          "#f1f2f3"
+        ]
+      },
+      "night-sky-75": {
+        "role": "neutral",
+        "displayName": "Night Sky 75",
+        "canonical": "#576573",
+        "tonalRamp": [
+          "#172534",
+          "#1f3144",
+          "#3c4a58",
+          "#576573",
+          "#737f8c",
+          "#8f98a1",
+          "#c7ccd0",
+          "#f1f2f3"
+        ]
+      },
+      "night-sky-50": {
+        "role": "neutral",
+        "displayName": "Night Sky 50",
+        "canonical": "#8f98a1",
+        "tonalRamp": [
+          "#172534",
+          "#1f3144",
+          "#576573",
+          "#737f8c",
+          "#8f98a1",
+          "#b0b7be",
+          "#c7ccd0",
+          "#f1f2f3"
+        ]
+      },
+      "night-sky-25": {
+        "role": "neutral",
+        "displayName": "Night Sky 25",
+        "canonical": "#c7ccd0",
+        "tonalRamp": [
+          "#172534",
+          "#1f3144",
+          "#576573",
+          "#8f98a1",
+          "#aab1b8",
+          "#c7ccd0",
+          "#e3e5e8",
+          "#f8f9f9"
+        ]
+      },
+      "slate-ink-secondary": {
+        "role": "neutral",
+        "displayName": "Slate Ink Secondary",
+        "canonical": "#606d7b",
+        "tonalRamp": [
+          "#1f3144",
+          "#3b4856",
+          "#4e5b68",
+          "#606d7b",
+          "#88929c",
+          "#b2b9c0",
+          "#e3e5e8",
+          "#f8f9f9"
+        ]
+      },
+      "slate-control": {
+        "role": "neutral",
+        "displayName": "Slate Control",
+        "canonical": "#88929c",
+        "tonalRamp": [
+          "#1f3144",
+          "#465361",
+          "#606d7b",
+          "#74808c",
+          "#88929c",
+          "#b6bdc4",
+          "#e3e5e8",
+          "#f8f9f9"
+        ]
+      },
+      "rule-grey": {
+        "role": "neutral",
+        "displayName": "Hairline Rule Grey",
+        "canonical": "#e3e5e8",
+        "tonalRamp": [
+          "#1f3144",
+          "#576573",
+          "#88929c",
+          "#aeb5bc",
+          "#cdd2d7",
+          "#e3e5e8",
+          "#f1f2f3",
+          "#f8f9f9"
+        ]
+      },
+      "hover-grey": {
+        "role": "neutral",
+        "displayName": "Hover Mist Grey",
+        "canonical": "#f1f2f3",
+        "tonalRamp": [
+          "#1f3144",
+          "#576573",
+          "#88929c",
+          "#b3b9bf",
+          "#d4d7dc",
+          "#e3e5e8",
+          "#f1f2f3",
+          "#ffffff"
+        ]
+      },
+      "sunken-paper": {
+        "role": "neutral",
+        "displayName": "Sunken Paper",
+        "canonical": "#f8f9f9",
+        "tonalRamp": [
+          "#1f3144",
+          "#576573",
+          "#88929c",
+          "#b5bbc1",
+          "#d8dce0",
+          "#e3e5e8",
+          "#f1f2f3",
+          "#f8f9f9"
+        ]
+      },
+      "canvas-white": {
+        "role": "neutral",
+        "displayName": "Canvas White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#1f3144",
+          "#576573",
+          "#88929c",
+          "#c7ccd0",
+          "#e3e5e8",
+          "#f1f2f3",
+          "#f8f9f9",
+          "#ffffff"
+        ]
+      },
+      "dark-shell": {
+        "role": "secondary",
+        "displayName": "Dark Shell",
+        "canonical": "#172534",
+        "tonalRamp": [
+          "#101b27",
+          "#172534",
+          "#1a2a3b",
+          "#1f3144",
+          "#26394d",
+          "#3b5066",
+          "#576573",
+          "#8f98a1"
+        ]
+      },
+      "dark-sunken": {
+        "role": "neutral",
+        "displayName": "Dark Sunken",
+        "canonical": "#1a2a3b",
+        "tonalRamp": [
+          "#111c29",
+          "#172534",
+          "#1a2a3b",
+          "#1f3144",
+          "#26394d",
+          "#3e5266",
+          "#576573",
+          "#8f98a1"
+        ]
+      },
+      "dark-hover": {
+        "role": "neutral",
+        "displayName": "Dark Hover",
+        "canonical": "#26394d",
+        "tonalRamp": [
+          "#14202d",
+          "#1a2a3b",
+          "#1f3144",
+          "#26394d",
+          "#344c64",
+          "#4b6279",
+          "#738699",
+          "#a8b6c4"
+        ]
+      },
+      "dark-tint": {
+        "role": "primary",
+        "displayName": "Dark Active Tint",
+        "canonical": "#263f5c",
+        "tonalRamp": [
+          "#142334",
+          "#1c3148",
+          "#263f5c",
+          "#2f4d6b",
+          "#416589",
+          "#638ab0",
+          "#96c8f0",
+          "#cbe3f8"
+        ]
+      },
+      "dark-band": {
+        "role": "primary",
+        "displayName": "Dark Selection Band",
+        "canonical": "#2f4d6b",
+        "tonalRamp": [
+          "#152436",
+          "#1e334a",
+          "#263f5c",
+          "#2f4d6b",
+          "#45698d",
+          "#6990b6",
+          "#96c8f0",
+          "#cbe3f8"
+        ]
+      },
+      "signal-green": {
+        "role": "secondary",
+        "displayName": "Signal Green",
+        "canonical": "#1e7b34",
+        "tonalRamp": [
+          "oklch(22% 0.06 148)",
+          "oklch(34% 0.09 148)",
+          "#1e7b34",
+          "oklch(60% 0.13 148)",
+          "#7ed6a0",
+          "oklch(85% 0.07 148)",
+          "#e7f2ea",
+          "oklch(96% 0.015 148)"
+        ]
+      },
+      "signal-green-tint": {
+        "role": "secondary",
+        "displayName": "Signal Green Tint",
+        "canonical": "#e7f2ea",
+        "tonalRamp": [
+          "#183024",
+          "#24423a",
+          "#1e7b34",
+          "oklch(62% 0.11 148)",
+          "#7ed6a0",
+          "oklch(86% 0.05 148)",
+          "#e7f2ea",
+          "oklch(97% 0.01 148)"
+        ]
+      },
+      "signal-green-dark": {
+        "role": "secondary",
+        "displayName": "Signal Green (Dark)",
+        "canonical": "#7ed6a0",
+        "tonalRamp": [
+          "#183024",
+          "#24423a",
+          "#1e7b34",
+          "oklch(64% 0.11 152)",
+          "#7ed6a0",
+          "oklch(88% 0.07 152)",
+          "#e7f2ea",
+          "oklch(97% 0.01 152)"
+        ]
+      },
+      "signal-green-tint-dark": {
+        "role": "secondary",
+        "displayName": "Signal Green Tint (Dark)",
+        "canonical": "#24423a",
+        "tonalRamp": [
+          "#142822",
+          "#24423a",
+          "#2e594d",
+          "#3d7a68",
+          "#5ca890",
+          "#7ed6a0",
+          "#c7ebd5",
+          "#e7f2ea"
+        ]
+      },
+      "caution-amber": {
+        "role": "secondary",
+        "displayName": "Caution Amber",
+        "canonical": "#f2b600",
+        "tonalRamp": [
+          "#362b0b",
+          "#4a4227",
+          "#7a5a00",
+          "oklch(62% 0.14 86)",
+          "#f2b600",
+          "#f2c94c",
+          "#fdf4d6",
+          "oklch(97% 0.02 86)"
+        ]
+      },
+      "caution-ink": {
+        "role": "secondary",
+        "displayName": "Caution Ink",
+        "canonical": "#7a5a00",
+        "tonalRamp": [
+          "#362800",
+          "#4a4227",
+          "#7a5a00",
+          "oklch(60% 0.13 85)",
+          "#f2b600",
+          "#f2c94c",
+          "#fdf4d6",
+          "oklch(97% 0.02 85)"
+        ]
+      },
+      "caution-tint": {
+        "role": "secondary",
+        "displayName": "Caution Tint",
+        "canonical": "#fdf4d6",
+        "tonalRamp": [
+          "#362b0b",
+          "#4a4227",
+          "#7a5a00",
+          "oklch(64% 0.12 86)",
+          "#f2b600",
+          "#f2c94c",
+          "#fdf4d6",
+          "oklch(98% 0.015 86)"
+        ]
+      },
+      "caution-ink-dark": {
+        "role": "secondary",
+        "displayName": "Caution Ink (Dark)",
+        "canonical": "#f2c94c",
+        "tonalRamp": [
+          "#362b0b",
+          "#4a4227",
+          "#7a5a00",
+          "oklch(66% 0.13 88)",
+          "#f2b600",
+          "#f2c94c",
+          "#fdf4d6",
+          "oklch(98% 0.015 88)"
+        ]
+      },
+      "caution-tint-dark": {
+        "role": "secondary",
+        "displayName": "Caution Tint (Dark)",
+        "canonical": "#4a4227",
+        "tonalRamp": [
+          "#2a2515",
+          "#4a4227",
+          "#6b5c2c",
+          "#947b2f",
+          "#c9a433",
+          "#f2c94c",
+          "#f9e7a9",
+          "#fdf4d6"
+        ]
+      },
+      "alert-red": {
+        "role": "secondary",
+        "displayName": "Alert Red",
+        "canonical": "#c8102e",
+        "tonalRamp": [
+          "#3d0d16",
+          "#4a2a33",
+          "#8f0d22",
+          "#c8102e",
+          "oklch(62% 0.19 20)",
+          "#ff8a80",
+          "#fbe8eb",
+          "oklch(97% 0.012 20)"
+        ]
+      },
+      "alert-red-tint": {
+        "role": "secondary",
+        "displayName": "Alert Red Tint",
+        "canonical": "#fbe8eb",
+        "tonalRamp": [
+          "#3d0d16",
+          "#4a2a33",
+          "#8f0d22",
+          "#c8102e",
+          "oklch(64% 0.16 20)",
+          "#ff8a80",
+          "#fbe8eb",
+          "oklch(97% 0.01 20)"
+        ]
+      },
+      "alert-red-dark": {
+        "role": "secondary",
+        "displayName": "Alert Red (Dark / Shell)",
+        "canonical": "#ff8a80",
+        "tonalRamp": [
+          "#3b161b",
+          "#4a2a33",
+          "#8c383a",
+          "#c8102e",
+          "oklch(68% 0.16 24)",
+          "#ff8a80",
+          "#fbe8eb",
+          "oklch(97% 0.012 24)"
+        ]
+      },
+      "alert-red-tint-dark": {
+        "role": "secondary",
+        "displayName": "Alert Red Tint (Dark)",
+        "canonical": "#4a2a33",
+        "tonalRamp": [
+          "#2d171d",
+          "#4a2a33",
+          "#6f3744",
+          "#9e3847",
+          "#cf525d",
+          "#ff8a80",
+          "#f7c6c4",
+          "#fbe8eb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "desk-title": {
+        "displayName": "Desk Title",
+        "purpose": "Top-level heading on The Desk & Archive landing page (#/home)."
+      },
+      "title": {
+        "displayName": "View Title",
+        "purpose": "Light-weight titles on interior workbench views, memo documents, and login."
+      },
+      "headline": {
+        "displayName": "Lead Briefing Headline",
+        "purpose": "Primary briefing headline on the open Desk paper sheet."
+      },
+      "stat-figure": {
+        "displayName": "Rail Stat Figure",
+        "purpose": "Tabular 3-column counters inside the Workbench Queue and Coverage Snapshot rail."
+      },
+      "heading": {
+        "displayName": "Section Heading",
+        "purpose": "Top-bar product title, Briefing library heading, memo section H4s, and overlay headers."
+      },
+      "card-title": {
+        "displayName": "Folio Card Title",
+        "purpose": "Two-line clamped headlines inside the 3-column Briefing archive shelf."
+      },
+      "label": {
+        "displayName": "Rail & Group Label",
+        "purpose": "Right-rail titles, collapsible drawers, and inspector subheadings."
+      },
+      "body": {
+        "displayName": "Body Prose",
+        "purpose": "Editorial intelligence memo prose and longform descriptions (68-75ch measure)."
+      },
+      "ui": {
+        "displayName": "UI Control",
+        "purpose": "Navigation links, primary actions, form inputs, tables, and folio excerpts."
+      },
+      "meta": {
+        "displayName": "Metadata & Status",
+        "purpose": "Status marks, relevance pills, timestamps, secondary buttons, and tabular counts."
+      },
+      "mono": {
+        "displayName": "Monospace Artefact",
+        "purpose": "Raw JSON inspection drawer and structured trace identifiers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lead-sheet-rest",
+        "value": "0 8px 22px -14px rgb(31 49 68 / 0.16), 0 1px 2px rgb(31 49 68 / 0.05)",
+        "purpose": "Subtle resting paper lift on the open Lead Briefing sheet in light theme (dark: 0 10px 28px -16px rgb(0 0 0 / 0.5))."
+      },
+      {
+        "name": "lead-sheet-hover",
+        "value": "0 10px 26px -14px rgb(31 49 68 / 0.22), 0 1px 3px rgb(31 49 68 / 0.07)",
+        "purpose": "Interactive hover elevation on the Lead Briefing sheet (dark: 0 12px 30px -14px rgb(0 0 0 / 0.62))."
+      },
+      {
+        "name": "folio-hover",
+        "value": "0 8px 20px -14px rgb(31 49 68 / 0.22), 0 1px 3px rgb(31 49 68 / 0.06)",
+        "purpose": "Hover-only elevation on archive folio cards (flat at rest; dark: 0 10px 24px -14px rgb(0 0 0 / 0.55))."
+      },
+      {
+        "name": "shadow-float",
+        "value": "0 12px 32px -12px rgb(31 49 68 / 0.28), 0 2px 6px rgb(31 49 68 / 0.08)",
+        "purpose": "Floating overlay layers: slide-over artefact sheet, activity panel, and claim hover card (dark: 0 16px 40px -12px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.3))."
+      },
+      {
+        "name": "segmented-active",
+        "value": "0 1px 2px rgb(31 49 68 / 0.08)",
+        "purpose": "Minimal thumb lift for the selected option in a segmented control."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Universal decelerating easing curve for hover, focus, border, and panel transitions."
+      },
+      {
+        "name": "t-fast",
+        "value": "120ms",
+        "purpose": "Button, row, card hover, border, switch thumb, and arrow micro-nudge transitions."
+      },
+      {
+        "name": "t-panel",
+        "value": "200ms",
+        "purpose": "Audit detail accordion reveal and process-line progress transitions."
+      },
+      {
+        "name": "t-arrive",
+        "value": "320ms",
+        "purpose": "Reserved arrival token for major view or panel entrances."
+      },
+      {
+        "name": "ai-pulse",
+        "value": "1.6s cubic-bezier(0.2, 0, 0, 1) infinite",
+        "purpose": "Gentle opacity and halo pulse on live Running pipeline indicators, gated by prefers-reduced-motion: no-preference."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "desktop-max",
+        "value": "1564px"
+      },
+      {
+        "name": "desktop-compact",
+        "value": "1279px"
+      },
+      {
+        "name": "desk-stack",
+        "value": "1100px"
+      },
+      {
+        "name": "interior-stack",
+        "value": "1023px"
+      },
+      {
+        "name": "narrow-fallback",
+        "value": "700px"
+      },
+      {
+        "name": "compact-fallback",
+        "value": "639px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast Blue Sky primary CTA used once per view (e.g. Analyst 'New analysis' header action).",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3.25v9.5\"/><path d=\"M3.25 8h9.5\"/></svg><span>New analysis</span></button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; gap:7px; min-height:36px; padding:0 16px; color:var(--on-action, #ffffff); background:var(--action, #005aff); border:1px solid var(--action, #005aff); border-radius:var(--radius-control, 4px); font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); font-size:var(--text-ui, 0.875rem); font-weight:500; cursor:pointer; transition:background var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), border-color var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-btn-primary:hover { background:var(--action-strong, #1f3144); border-color:var(--action-strong, #1f3144); } .ds-btn-primary:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; } .ds-btn-primary:disabled { opacity:0.55; cursor:not-allowed; } .ds-icon { display:inline-block; flex:none; width:15px; height:15px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Bordered neutral control for reset, cancel, discard, and utility actions.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Clear filters</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; min-height:32px; padding:0 12px; color:var(--ink, #1f3144); background:transparent; border:1px solid var(--control, #88929c); border-radius:var(--radius-control, 4px); font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); font-size:var(--text-meta, 0.8125rem); white-space:nowrap; cursor:pointer; transition:background var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-btn-secondary:hover { background:var(--hover, #f1f2f3); } .ds-btn-secondary:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; } .ds-btn-secondary:disabled { opacity:0.55; cursor:not-allowed; }"
+    },
+    {
+      "name": "Role-Aware Top Bar",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "Sticky 56px Night Sky shell with role-scoped navigation, Analyst/Stakeholder view switcher, and theme toggle.",
+      "html": "<header class=\"ds-topbar\"><div class=\"ds-topbar-inner\"><div class=\"ds-brand-left\"><span class=\"ds-brand-title\">CTI workbench</span><nav class=\"ds-topnav\" aria-label=\"Workbench\"><a href=\"#/home\" aria-current=\"page\">Analyses</a><a href=\"#/review\">Memo</a><a href=\"#/new\">New analysis</a><a href=\"#/audit\">Audit</a><a href=\"#/settings\">Settings</a></nav></div><div class=\"ds-topbar-actions\"><div class=\"ds-role-switch\" role=\"group\" aria-label=\"Access view\"><button type=\"button\" class=\"ds-role-btn\" aria-pressed=\"true\">Analyst</button><button type=\"button\" class=\"ds-role-btn\" aria-pressed=\"false\">Stakeholder</button></div><button type=\"button\" class=\"ds-theme-toggle\">Dark theme</button></div></div></header>",
+      "css": ".ds-topbar { height:56px; color:var(--shell-ink, #ffffff); background:var(--shell, #1f3144); border-bottom:1px solid var(--shell-rule, #576573); font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); } .ds-topbar-inner { display:flex; align-items:center; justify-content:space-between; gap:16px; height:56px; padding:0 24px; } .ds-brand-left { display:flex; align-items:center; gap:18px; min-width:0; } .ds-brand-title { font-size:var(--text-heading, 1.125rem); font-weight:500; white-space:nowrap; } .ds-topnav { display:flex; align-items:stretch; gap:2px; height:56px; } .ds-topnav a { position:relative; display:inline-flex; align-items:center; padding:0 10px; color:var(--shell-ink-2, #c7ccd0); font-size:var(--text-ui, 0.875rem); text-decoration:none; white-space:nowrap; transition:color var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-topnav a:hover, .ds-topnav a[aria-current=\"page\"] { color:var(--shell-ink, #ffffff); } .ds-topnav a[aria-current=\"page\"]::after { position:absolute; right:10px; bottom:0; left:10px; height:2px; background:var(--shell-ring, #96c8f0); content:\"\"; } .ds-topbar-actions { display:flex; align-items:center; gap:8px; } .ds-role-switch { display:inline-flex; align-items:center; gap:2px; padding:3px 4px; border:1px solid var(--shell-rule, #576573); border-radius:var(--radius-control, 4px); background:rgb(255 255 255 / 0.04); } .ds-role-btn { padding:3px 9px; color:var(--shell-ink-2, #c7ccd0); background:transparent; border:0; border-radius:3px; font:inherit; font-size:var(--text-meta, 0.8125rem); cursor:pointer; transition:color var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), background var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-role-btn:hover { color:var(--shell-ink, #ffffff); } .ds-role-btn[aria-pressed=\"true\"] { color:var(--shell-ink, #ffffff); background:var(--shell-rule, #576573); font-weight:500; } .ds-role-btn:focus-visible { outline:2px solid var(--shell-ring, #96c8f0); outline-offset:1px; } .ds-theme-toggle { height:32px; padding:0 10px; color:var(--shell-ink, #ffffff); background:transparent; border:1px solid var(--shell-rule, #576573); border-radius:var(--radius-control, 4px); font:inherit; font-size:var(--text-meta, 0.8125rem); cursor:pointer; transition:background var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-theme-toggle:hover { background:var(--shell-rule, #576573); } .ds-theme-toggle:focus-visible { outline:2px solid var(--shell-ring, #96c8f0); outline-offset:2px; }"
+    },
+    {
+      "name": "Library Search & Segmented Filter",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "Briefing library filter toolbar combining embedded-icon search, audience select, and segmented status or relevance filter.",
+      "html": "<div class=\"ds-toolbar\"><label class=\"ds-search\"><svg class=\"ds-search-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7.25 12.25a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z\"/><path d=\"M13.75 13.75 10.8 10.8\"/></svg><input type=\"search\" class=\"ds-search-input\" placeholder=\"Search headlines, topics, regions\" aria-label=\"Search briefings\"></label><select class=\"ds-select\" aria-label=\"Filter by audience\"><option>All audiences</option><option>Leadership</option><option>OT Security</option></select><div class=\"ds-segmented\" role=\"group\" aria-label=\"Filter by status\"><button type=\"button\" class=\"ds-seg-btn\" aria-pressed=\"true\">All</button><button type=\"button\" class=\"ds-seg-btn\" aria-pressed=\"false\">Published</button><button type=\"button\" class=\"ds-seg-btn\" aria-pressed=\"false\">In review</button></div></div>",
+      "css": ".ds-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); } .ds-search { position:relative; display:inline-flex; align-items:center; color:var(--ink-2, #606d7b); } .ds-search-icon { position:absolute; left:11px; width:15px; height:15px; pointer-events:none; } .ds-search-input { width:276px; height:36px; padding:0 12px 0 34px; color:var(--ink, #1f3144); background:var(--canvas, #ffffff); border:1px solid var(--control, #88929c); border-radius:var(--radius-control, 4px); font:inherit; font-size:var(--text-ui, 0.875rem); caret-color:var(--action, #005aff); } .ds-search-input::placeholder { color:var(--ink-2, #606d7b); } .ds-select { height:36px; padding:0 12px; color:var(--ink, #1f3144); background:var(--canvas, #ffffff); border:1px solid var(--control, #88929c); border-radius:var(--radius-control, 4px); font:inherit; font-size:var(--text-ui, 0.875rem); cursor:pointer; } .ds-segmented { display:inline-flex; gap:2px; padding:2px; background:var(--sunken, #f8f9f9); border:1px solid var(--rule, #e3e5e8); border-radius:var(--radius-control, 4px); } .ds-seg-btn { height:30px; padding:0 12px; color:var(--ink-2, #606d7b); background:transparent; border:0; border-radius:var(--radius-control, 4px); font:inherit; font-size:var(--text-meta, 0.8125rem); cursor:pointer; } .ds-seg-btn:hover { color:var(--ink, #1f3144); } .ds-seg-btn[aria-pressed=\"true\"] { color:var(--ink, #1f3144); background:var(--canvas, #ffffff); font-weight:500; box-shadow:0 1px 2px rgb(31 49 68 / 0.08); } .ds-search-input:focus-visible, .ds-select:focus-visible, .ds-seg-btn:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; }"
+    },
+    {
+      "name": "Semantic Status Marks",
+      "kind": "chip",
+      "refersTo": "chip-active",
+      "description": "12px circular semantic status indicators for memo lifecycle and pipeline health.",
+      "html": "<div class=\"ds-mark-row\"><span class=\"ds-mark ds-mark-done\">Published</span><span class=\"ds-mark ds-mark-ready\">Ready for review</span><span class=\"ds-mark ds-mark-running\">Running pipeline</span><span class=\"ds-mark ds-mark-attention\">Interrupted</span><span class=\"ds-mark ds-mark-failed\">Failed</span></div>",
+      "css": ".ds-mark-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); } .ds-mark { display:inline-flex; align-items:center; gap:6px; color:var(--ink, #1f3144); font-size:var(--text-meta, 0.8125rem); white-space:nowrap; } .ds-mark::before { flex:0 0 12px; width:12px; height:12px; border:1px solid var(--ink-2, #606d7b); border-radius:50%; content:\"\"; } .ds-mark-done { color:var(--fn-green, #1e7b34); } .ds-mark-done::before { background:var(--fn-green, #1e7b34); border-color:var(--fn-green, #1e7b34); } .ds-mark-ready { color:var(--action, #005aff); } .ds-mark-ready::before { background:var(--action, #005aff); border-color:var(--action, #005aff); } .ds-mark-running { color:var(--action, #005aff); } .ds-mark-running::before { border-color:var(--action, #005aff); background:radial-gradient(circle, var(--action, #005aff) 0 2px, transparent 2.5px); } .ds-mark-attention { color:var(--caution-ink, #7a5a00); } .ds-mark-attention::before { border-color:var(--caution-ink, #7a5a00); background:radial-gradient(circle, var(--fn-yellow, #f2b600) 0 3px, transparent 3.5px); } .ds-mark-failed { color:var(--fn-red, #c8102e); } .ds-mark-failed::before { border-color:var(--fn-red, #c8102e); background:linear-gradient(45deg, transparent 44%, var(--fn-red, #c8102e) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fn-red, #c8102e) 44% 56%, transparent 56%); }"
+    },
+    {
+      "name": "Vestas Relevance Pills",
+      "kind": "chip",
+      "refersTo": "relevance-direct",
+      "description": "22px rectangular semantic pills conveying assessed organizational exposure to Vestas.",
+      "html": "<div class=\"ds-rel-row\"><span class=\"ds-rel ds-rel-direct\">Direct Vestas relevance</span><span class=\"ds-rel ds-rel-indirect\">Indirect relevance</span><span class=\"ds-rel ds-rel-watch\">Watch item</span><span class=\"ds-rel ds-rel-none\">General sector</span></div>",
+      "css": ".ds-rel-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); } .ds-rel { display:inline-flex; align-items:center; height:22px; padding:0 8px; border:1px solid var(--rule, #e3e5e8); border-radius:var(--radius-control, 4px); font-size:var(--text-meta, 0.8125rem); font-weight:500; line-height:1; white-space:nowrap; } .ds-rel-direct { color:var(--fn-red, #c8102e); background:var(--fn-red-tint, #fbe8eb); border-color:rgb(200 16 46 / 0.24); } .ds-rel-indirect { color:var(--caution-ink, #7a5a00); background:var(--fn-yellow-tint, #fdf4d6); border-color:rgb(122 90 0 / 0.22); } .ds-rel-watch { color:var(--action, #005aff); background:var(--tint, #e5f1fb); border-color:rgb(0 90 255 / 0.24); } .ds-rel-none { color:var(--ink-2, #606d7b); background:var(--sunken, #f8f9f9); border-color:var(--rule, #e3e5e8); }"
+    },
+    {
+      "name": "Lead Briefing Paper Sheet",
+      "kind": "card",
+      "refersTo": "desk-lead-sheet",
+      "description": "Primary open briefing surface on the left of the Desk spread, pairing headline-first hierarchy with a full-bleed sunken Key Judgement band.",
+      "html": "<article class=\"ds-lead\"><h3 class=\"ds-lead-title\">Baltic subsea power-cable sabotage risks near offshore wind corridors</h3><div class=\"ds-lead-meta\"><span class=\"ds-lead-mark\">Published</span><span>Intelligence memo · Leadership</span><span class=\"ds-lead-pill\">Direct Vestas relevance</span></div><p class=\"ds-lead-bluf\">Commercial maritime tracking and regional security advisories indicate elevated grey-zone reconnaissance along Baltic export-cable corridors over the past 60 days.</p><div class=\"ds-lead-kj\"><div class=\"ds-lead-kj-head\"><span class=\"ds-lead-kj-label\">Lead key judgement</span><span class=\"ds-lead-kj-conf\">Moderate confidence</span></div><p class=\"ds-lead-kj-text\">Offshore wind grid-connection timelines face higher near-term scheduling risk than direct turbine OT compromise.</p></div><div class=\"ds-lead-foot\"><span class=\"ds-lead-facts\">Northern Europe · 6 assured sources · Published 8 Dec 2026</span><button type=\"button\" class=\"ds-lead-open\"><span>Open memo</span><svg class=\"ds-lead-arrow\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3.25 8h9.5\"/><path d=\"M9 4.25 12.75 8 9 11.75\"/></svg></button></div></article>",
+      "css": ".ds-lead { display:flex; flex-direction:column; padding:26px 28px 20px; color:var(--ink, #1f3144); background:var(--canvas, #ffffff); border:1px solid var(--rule, #e3e5e8); border-radius:var(--radius-surface, 8px); box-shadow:0 8px 22px -14px rgb(31 49 68 / 0.16), 0 1px 2px rgb(31 49 68 / 0.05); font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); cursor:pointer; transition:border-color var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), box-shadow var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-lead:hover { border-color:var(--control, #88929c); box-shadow:0 10px 26px -14px rgb(31 49 68 / 0.22), 0 1px 3px rgb(31 49 68 / 0.07); } .ds-lead-title { margin:0 0 10px; font-size:1.4375rem; line-height:1.25; font-weight:500; letter-spacing:-0.018em; } .ds-lead-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 16px; font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); } .ds-lead-mark { display:inline-flex; align-items:center; gap:6px; color:var(--fn-green, #1e7b34); } .ds-lead-mark::before { width:12px; height:12px; border-radius:50%; background:var(--fn-green, #1e7b34); content:\"\"; } .ds-lead-pill { display:inline-flex; align-items:center; height:22px; padding:0 8px; color:var(--fn-red, #c8102e); background:var(--fn-red-tint, #fbe8eb); border:1px solid rgb(200 16 46 / 0.24); border-radius:var(--radius-control, 4px); font-weight:500; } .ds-lead-bluf { margin:0 0 16px; max-width:72ch; font-size:0.96875rem; line-height:1.58; } .ds-lead-kj { margin:0 -28px 16px; padding:12px 28px; background:var(--sunken, #f8f9f9); border-top:1px solid var(--rule, #e3e5e8); border-bottom:1px solid var(--rule, #e3e5e8); } .ds-lead-kj-head { display:flex; justify-content:space-between; gap:12px; margin:0 0 4px; font-size:var(--text-meta, 0.8125rem); font-weight:500; } .ds-lead-kj-label { color:var(--ink-2, #606d7b); } .ds-lead-kj-text { margin:0; font-size:var(--text-ui, 0.875rem); line-height:1.5; } .ds-lead-foot { margin-top:auto; padding-top:14px; border-top:1px solid var(--rule, #e3e5e8); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; } .ds-lead-facts { font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); font-variant-numeric:tabular-nums; } .ds-lead-open { display:inline-flex; align-items:center; gap:6px; padding:4px 0; color:var(--action, #005aff); background:transparent; border:0; font:inherit; font-size:var(--text-ui, 0.875rem); font-weight:500; cursor:pointer; } .ds-lead-open:hover { color:var(--action-strong, #1f3144); } .ds-lead-open:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; } .ds-lead-arrow { width:15px; height:15px; transition:transform var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-lead:hover .ds-lead-arrow { transform:translateX(2px); }"
+    },
+    {
+      "name": "Sunken Role-Adaptive Rail",
+      "kind": "custom",
+      "refersTo": "desk-rail",
+      "description": "Sunken right-hand rail showing either the Analyst Workbench Queue or the Stakeholder Coverage Snapshot with a 3-column tabular stat strip.",
+      "html": "<aside class=\"ds-rail\" aria-label=\"Workbench queue\"><div class=\"ds-rail-head\"><h3>Workbench queue</h3><span>2 items</span></div><dl class=\"ds-stat-strip\"><div class=\"ds-stat\"><dd>4</dd><dt>Published</dt></div><div class=\"ds-stat\"><dd>1</dd><dt>In review</dt></div><div class=\"ds-stat\"><dd>1</dd><dt>Incomplete</dt></div></dl><ul class=\"ds-queue\"><li><button type=\"button\" class=\"ds-queue-item\"><span class=\"ds-queue-top\"><span class=\"ds-q-mark\">Ready for review</span><span class=\"ds-q-date\">9 Dec 2026</span></span><span class=\"ds-q-title\">European blade-resin supplier ransomware disruption</span><span class=\"ds-q-meta\">Europe · 5 sources</span></button></li></ul></aside>",
+      "css": ".ds-rail { display:flex; flex-direction:column; padding:20px 22px; color:var(--ink, #1f3144); background:var(--sunken, #f8f9f9); border:1px solid var(--rule, #e3e5e8); border-radius:var(--radius-surface, 8px); font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); } .ds-rail-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--rule, #e3e5e8); } .ds-rail-head h3 { margin:0; font-size:var(--text-label, 0.9375rem); font-weight:500; } .ds-rail-head span { font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); font-variant-numeric:tabular-nums; } .ds-stat-strip { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin:0; padding:14px 0; border-bottom:1px solid var(--rule, #e3e5e8); font-variant-numeric:tabular-nums; } .ds-stat { display:flex; flex-direction:column; gap:2px; } .ds-stat dd { margin:0; font-size:1.3125rem; line-height:1.15; font-weight:500; } .ds-stat dt { font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); } .ds-queue { margin:4px 0 0; padding:0; list-style:none; } .ds-queue-item { display:flex; flex-direction:column; gap:4px; width:calc(100% + 16px); padding:11px 8px; margin:0 -8px; color:var(--ink, #1f3144); background:transparent; border:0; border-radius:var(--radius-control, 4px); text-align:left; font:inherit; cursor:pointer; transition:background var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-queue-item:hover { background:var(--hover, #f1f2f3); } .ds-queue-item:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; } .ds-queue-top { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; font-size:var(--text-meta, 0.8125rem); } .ds-q-mark { display:inline-flex; align-items:center; gap:6px; color:var(--action, #005aff); } .ds-q-mark::before { width:12px; height:12px; border-radius:50%; background:var(--action, #005aff); content:\"\"; } .ds-q-date, .ds-q-meta { color:var(--ink-2, #606d7b); font-size:var(--text-meta, 0.8125rem); font-variant-numeric:tabular-nums; } .ds-q-title { font-size:var(--text-ui, 0.875rem); font-weight:500; line-height:1.34; }"
+    },
+    {
+      "name": "Briefing Archive Folio Card",
+      "kind": "card",
+      "refersTo": "folio-card",
+      "description": "Flat-at-rest shelf folio card in the 3-column Briefing library with 2-line title, hairline meta bar, 3-line excerpt, and hover lift.",
+      "html": "<button type=\"button\" class=\"ds-folio\"><span class=\"ds-folio-title\">Grid-interconnection phishing campaign targeting Nordic energy contractors</span><span class=\"ds-folio-meta\"><span>Memo · OT Security</span><span class=\"ds-folio-status\">Published</span></span><span class=\"ds-folio-bluf\">Credential-harvesting infrastructure impersonating Nordic engineering portals targeted three tier-two maintenance vendors during Q4.</span><span class=\"ds-folio-foot\"><span>Nordics · 6 sources</span><span>4 Dec 2026</span></span></button>",
+      "css": ".ds-folio { display:flex; flex-direction:column; min-height:224px; padding:20px 22px 16px; color:var(--ink, #1f3144); background:var(--canvas, #ffffff); border:1px solid var(--rule, #e3e5e8); border-radius:var(--radius-surface, 8px); text-align:left; font-family:var(--font-sans, \"Vestas Sans\", Arial, sans-serif); cursor:pointer; transition:border-color var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), box-shadow var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), transform var(--t-fast, 120ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); } .ds-folio:hover { border-color:var(--action, #005aff); box-shadow:0 8px 20px -14px rgb(31 49 68 / 0.22), 0 1px 3px rgb(31 49 68 / 0.06); transform:translateY(-1px); } .ds-folio:focus-visible { outline:2px solid var(--ring, #005aff); outline-offset:2px; } .ds-folio-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.64em; margin:0 0 10px; font-size:1.03125rem; line-height:1.32; font-weight:500; letter-spacing:-0.01em; } .ds-folio-meta { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding-bottom:10px; margin-bottom:11px; border-bottom:1px solid var(--rule, #e3e5e8); font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); } .ds-folio-status { display:inline-flex; align-items:center; gap:6px; color:var(--fn-green, #1e7b34); } .ds-folio-status::before { width:12px; height:12px; border-radius:50%; background:var(--fn-green, #1e7b34); content:\"\"; } .ds-folio-bluf { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin:0 0 14px; font-size:var(--text-ui, 0.875rem); line-height:1.52; color:var(--ink-2, #606d7b); } .ds-folio-foot { display:flex; align-items:baseline; justify-content:space-between; gap:10px; width:100%; margin-top:auto; padding-top:10px; border-top:1px solid var(--rule, #e3e5e8); font-size:var(--text-meta, 0.8125rem); color:var(--ink-2, #606d7b); font-variant-numeric:tabular-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Weather Window",
+    "overview": "CTI Workbench pairs an analytical intelligence desk with a disciplined operational workbench built on the established Vestas \"weather window\" visual system (app/dashboard/design_system.css and app/dashboard/run_view.css). A dark Night Sky top navigation bar anchors the viewport above a crisp, high-legibility paper canvas where hairline rules, quiet sunken panels, and disciplined Vestas Sans typography carry structure without boxed dashboard clutter.\n\nEvery surface is designed for Operate-mode desktop browsers under tight analytical deadlines. On The Desk & Archive (#/home), the latest briefing sits open for immediate reading beside a role-adaptive sunken rail, above a searchable three-column archive of memo folios. One explicit capability model governs both Analyst and Stakeholder experiences on the same calm visual hierarchy—hiding unpublished drafts, pipeline runs, and authoring controls from stakeholders while preserving direct one-click entry into evidence-backed briefings.\n\nFull light (:root) and dark (.dark) theme parity is built into the token layer, shifting from bright paper and cool mist-grey surfaces to deep Night Sky slate without altering hierarchy, contrast, or semantic status cues.",
+    "keyCharacteristics": [
+      "Night Sky top navigation bar paired with a bright white light canvas and deep Night Sky dark canvas, separated by crisp hairline rules rather than heavy card chrome.",
+      "Single primary interactive accent in Blue Sky, balanced by three restrained functional status hues for publication, caution, and failure or direct organizational risk.",
+      "Locally hosted Vestas Sans across three optical weights (Light, Standard, Medium) with synthetic bold disabled and tabular numerals across all counts, dates, and tables.",
+      "Role-aware shell and Desk layout (Analyst vs Stakeholder) driven by a single capability contract ready for Entra ID / SSO role claims.",
+      "Desktop-first Operate-mode geometry (1564px max container width) with full light/dark parity, prefers-reduced-motion safeguards, and zero decorative kickers or accent strips."
+    ],
+    "rules": [
+      {
+        "name": "The One Action Accent Rule",
+        "body": "Blue Sky is reserved strictly for interactive controls, active navigation/selection states, live review/running status marks, and Watch relevance—never decorative fills or competing brand accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Paired-Theme Parity Rule",
+        "body": "Every color role resolves through :root and .dark CSS custom properties so switching themes preserves hierarchy, semantic recognition, and contrast across both paper-white and Night Sky canvases.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three-Weight Restraint Rule",
+        "body": "Vestas Sans ships only 300, 400, and 500 with font-synthesis: none; establish hierarchy through scale, color contrast, and spacing—never 600–800 weights or synthetic bold/italic.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Evidence Rule",
+        "body": "All counters, dates, keyboard caps, process step numbers, and numeric columns carry font-variant-numeric: tabular-nums so operational metrics align without horizontal jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Eyebrow Hierarchy Rule",
+        "body": "Page headers and briefing sheets lead directly with the title or headline—never uppercase kickers above headings; status, deliverable format, audience, and Vestas relevance sit immediately below the headline in one calm metadata row.",
+        "section": "typography"
+      },
+      {
+        "name": "The Rules-Before-Shadows Rule",
+        "body": "Separate sections, lists, and secondary rails with 1px hairline borders and canvas/sunken tonal contrast; apply shadows only to the lead briefing sheet, hovered folio cards, and floating overlay layers.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do lead every page and briefing card directly with its title or headline, placing status marks, deliverable/audience context, and relevance pills on the metadata row immediately below it.",
+      "Do use CSS custom properties from app/dashboard/design_system.css so every new surface inherits full :root light and .dark theme parity automatically.",
+      "Do separate panels, metadata bars, and archive rows with 1px hairline rules (--rule) and canvas/sunken tonal contrast before considering elevation.",
+      "Do apply .figures (font-variant-numeric: tabular-nums) to every counter, date, shortcut cap, and numeric column.",
+      "Do render UI icons as inline 16×16 stroke SVGs (stroke-width: 1.5, currentColor) matching the Desk icon helper rather than text symbols.",
+      "Do gate every analyst-only navigation item, header CTA, queue rail, and filter through the shared capability contract (getAccess()) so Stakeholder view never leaks draft or pipeline controls.",
+      "Do wrap non-essential animations and hover translations inside @media (prefers-reduced-motion: no-preference)."
+    ],
+    "donts": [
+      "Don't place uppercase eyebrow kickers above page headings, lead briefing titles, or card headings.",
+      "Don't attach single-sided colored accent bars (such as border-left: 3px solid ...) to rounded cards or containers.",
+      "Don't specify bold weights (600–800) or rely on synthetic italics—Vestas Sans ships strictly at 300, 400, and 500 with font-synthesis: none.",
+      "Don't show #process-bar or the top-bar analysis run selector on #/home.",
+      "Don't introduce secondary brand accents or unstyled hardcoded hex colors that break Night Sky dark-mode contrast.",
+      "Don't use raw Unicode glyphs (+, −, ×, ✓, ↓) as UI icons on new or revised surfaces.",
+      "Don't add mobile-first hamburger drawers or responsive dashboard chrome that compromises desktop scannability—CTI Workbench is an Operate-mode desktop workspace."
+    ]
+  }
+}
