@@ -1033,22 +1033,57 @@
     var route = state.route || currentRoute();
     var def = ROUTES[route];
     var head = document.createDocumentFragment();
-    if (route === 'home' || route === 'new' || route === 'settings') return replace(document.getElementById('run-head'), head);
+    var headEl = document.getElementById('run-head');
+    if (route === 'home' || route === 'new' || route === 'settings') {
+      if (headEl) headEl.classList.remove('is-review-compact');
+      return replace(headEl, head);
+    }
+    var access = getAccess();
+    var mr = state.view && state.view.memoReview;
+    var isPublished = Boolean(
+      (mr && mr.publishedArtifactRef) ||
+      (j && j.memo && j.memo.gate && j.memo.gate.status === 'published')
+    );
+    if (!access.canViewUnpublished && (!j || !j.memo || !isPublished)) {
+      if (headEl) headEl.classList.remove('is-review-compact');
+      return replace(headEl, head);
+    }
     var scope = j && j.brief.scope;
     var q = j && j.brief.question;
     var intentDone = Boolean(j && j.brief && j.brief.scope && j.brief.question && j.brief.requirements && j.brief.requirements.length);
     var inPipelineStage = state.tab === 'memo' && Boolean(j && !j.memo);
+    var inMemoReview = state.tab === 'memo' && Boolean(j && j.memo);
+    if (headEl) headEl.classList.toggle('is-review-compact', Boolean(inMemoReview));
+    if (inMemoReview) {
+      var hasQ = Boolean(q && q.question);
+      var hasPlan = Boolean(intentDone && access.canViewUnpublished);
+      if (hasQ || hasPlan) {
+        var strip = el('div', 'review-head-strip');
+        if (hasQ) {
+          var qEl = el('p', 'review-head-q', q.question);
+          qEl.title = q.question;
+          strip.appendChild(qEl);
+        }
+        if (hasPlan) {
+          var planBtn = linkButton('Approved plan', function () { navigate('intent'); });
+          planBtn.className = 'btn-link review-head-action';
+          strip.appendChild(planBtn);
+        }
+        head.appendChild(strip);
+      }
+      return replace(headEl, head);
+    }
     var title = el('div', 'page-head' + (inPipelineStage ? ' pipeline-page-head' : ''));
     var headingText = (inPipelineStage && q && q.question) ? q.question : def.title;
     add(title, el('h2', inPipelineStage ? 'pipeline-question-title' : null, headingText));
     if (def.sub) add(title, el('div', 'meta', def.sub));
     if (def.run) {
       var metaRow = el('div', 'meta run-meta-row');
-      var homeLink = el('a', 'meta-link', 'Analyses');
-      homeLink.href = '#/home';
-      metaRow.appendChild(homeLink);
+      var homeLinkFull = el('a', 'meta-link', 'Analyses');
+      homeLinkFull.href = '#/home';
+      metaRow.appendChild(homeLinkFull);
       var bits = ['Analysis ' + state.runId];
-      if (scope) bits.push((scope.geographies || []).join(', '), (scope.from || '').slice(0, 10) + ' → ' + (scope.to || '').slice(0, 10), scope.audience);
+      if (scope) bits.push((scope.geographies || []).join(', '), (scope.from || '').slice(0, 10) + ' – ' + (scope.to || '').slice(0, 10), scope.audience);
       add(metaRow, ' · ' + bits.filter(Boolean).join(' · '));
       if (route === 'intent') {
         add(metaRow, ' · ', linkButton('Open Memo', function () { navigate('review'); }));
@@ -1056,13 +1091,6 @@
         add(metaRow, ' · ', linkButton('Approved plan', function () { navigate('intent'); }));
       }
       title.appendChild(metaRow);
-    }
-    if (state.tab === 'memo' && j && j.memo) {
-      var keys = el('div', 'keys');
-      keys.setAttribute('aria-label', 'Keyboard shortcuts');
-      add(keys, add(el('span'), el('kbd', null, 'J'), el('kbd', null, 'K'), ' next, previous claim'), add(el('span'), el('kbd', null, 'Esc'), ' deselect'));
-      title.classList.add('head-keys');
-      title.appendChild(keys);
     }
     head.appendChild(title);
     if (def.run && j && !inPipelineStage) {

@@ -120,6 +120,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
+strong, b { font-weight: 500; }
 button { font: inherit; }
 a { color: var(--action); text-underline-offset: 3px; }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {

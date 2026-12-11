@@ -1263,5 +1263,125 @@ test('Step 3 #/review deduplicates lead + captured rows and opens Source Inspect
   dom.window.close();
 });
 
+test('Gate 2 review pane preserves DOM focus in place, traverses duplicate claims with J/K, steps caveats, filters sources, and defaults overlay by role', async () => {
+  const dupSentence = 'Polish police entered full readiness over sabotage warnings.';
+  const dupMarkdown = [
+    '# Sabotage Watch (php & ics)',
+    '',
+    '## Bottom line',
+    '',
+    dupSentence + ' Authorities have not reported a confirmed incursion.',
+    '',
+    '## Key judgements',
+    '',
+    '- ' + dupSentence,
+    ''
+  ].join('\n');
+
+  const journey = readyMemoJourney();
+  journey.memo.limitedEvidence = true;
+  journey.memo.claims['claim-2'].sources[0] = {
+    noteId: 'note-2',
+    candidateId: 'seerist-lead-99',
+    title: '[TEST] Seerist threat brief',
+    publisher: 'Seerist',
+    url: '',
+    publishedAt: '2026-11-05T08:00:00Z',
+    quotes: [{ quote: 'Authorities have not reported a confirmed incursion.' }]
+  };
+  journey.leads = [{ providerItemId: 'seerist-lead-99', title: '[TEST] Seerist threat brief', sourceUrl: '' }];
+
+  let inspected = null;
+  const h = harness(journey, 'memo', { memoReview: reviewReady(), markdown: dupMarkdown });
+  h.C.openSourceInspector = req => { inspected = req; };
+  await h.flush();
+
+  // Analyst defaults to Evidence overlay ON, matching swatches visible, acronyms preserved in title, limited banner inside page
+  const overlayBtn = h.document.querySelector('.review-toolbar .seg-btn[data-review-mode="confidence"]');
+  const readBtn = h.document.querySelector('.review-toolbar .seg-btn[data-review-mode="text"]');
+  assert.equal(overlayBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(readBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(h.document.querySelector('#review-legend').hidden, false);
+  assert.match(h.document.querySelector('.page h3.doc-title').textContent, /PHP & ICS/);
+  assert.equal(h.document.querySelector('.page .memo-banner'), null);
+  assert.match(h.document.querySelector('.review-pillar .memo-banner').textContent, /Limited evidence base/);
+
+  // Clicking a claim keeps the exact same DOM node & focus without tearing down #doc
+  const claims = [...h.document.querySelectorAll('.page .claim')];
+  assert.equal(claims.length, 3, 'Expected duplicate sentence occurrences to each receive a distinct claim node');
+  assert.equal(claims[0].getAttribute('data-claim-idx'), '0');
+  assert.equal(claims[1].getAttribute('data-claim-idx'), '1');
+  assert.equal(claims[2].getAttribute('data-claim-idx'), '2');
+  claims[0].focus();
+  claims[0].click();
+  assert.strictEqual(h.document.querySelector('.page .claim[data-claim-idx="0"]'), claims[0]);
+  assert.strictEqual(h.document.activeElement, claims[0]);
+  assert.equal(h.document.querySelector('#review-claim-pos').textContent, 'Claim 1 / 3');
+
+  // J advances 0 -> 1 -> 2 even when claim 0 and claim 2 share identical text
+  const KeyEvt = h.document.defaultView.KeyboardEvent;
+  h.C.reviewKey(new KeyEvt('keydown', { key: 'j' }));
+  assert.equal(h.document.querySelector('#review-claim-pos').textContent, 'Claim 2 / 3');
+  assert.equal(claims[1].getAttribute('aria-pressed'), 'true');
+  h.C.reviewKey(new KeyEvt('keydown', { key: 'j' }));
+  assert.equal(h.document.querySelector('#review-claim-pos').textContent, 'Claim 3 / 3');
+  assert.equal(claims[2].getAttribute('aria-pressed'), 'true');
+  assert.equal(claims[0].getAttribute('aria-pressed'), 'false');
+
+  // Next caveat jumps cleanly to the contested claim (index 1)
+  const cavBtn = h.document.querySelector('#btn-next-caveat');
+  assert.ok(cavBtn);
+  cavBtn.click();
+  assert.equal(h.document.querySelector('#review-claim-pos').textContent, 'Claim 2 / 3');
+  assert.equal(claims[1].getAttribute('aria-pressed'), 'true');
+
+  // Escape hierarchy: first dismisses open hover card and restores focus without clearing pinned claim; second clears selection
+  claims[1].dispatchEvent(new h.document.defaultView.Event('mouseenter'));
+  assert.equal(h.document.querySelector('#claim-hover-card').hidden, false);
+  h.C.reviewKey(new KeyEvt('keydown', { key: 'Escape' }));
+  assert.equal(h.document.querySelector('#claim-hover-card').hidden, true);
+  assert.strictEqual(h.document.activeElement, claims[1]);
+  assert.equal(claims[1].getAttribute('aria-pressed'), 'true');
+  h.C.reviewKey(new KeyEvt('keydown', { key: 'Escape' }));
+  assert.equal(claims[1].getAttribute('aria-pressed'), 'false');
+  assert.equal(h.document.querySelector('#review-claim-pos').textContent, '0 / 3 claims');
+
+  // Sources endnote: strips [TEST] into badge, highlights citing claims, and inspects URL-less Seerist source
+  const endnotes = [...h.document.querySelectorAll('.endnotes li')];
+  assert.equal(endnotes.length, 2);
+  assert.ok(endnotes[1].querySelector('.test-pill'), 'Expected [TEST] prefix stripped into .test-pill');
+  const filterBtn = endnotes[1].querySelector('.endnote-filter');
+  filterBtn.click();
+  assert.equal(filterBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(claims[1].classList.contains('is-source-match'), true);
+  assert.equal(claims[0].classList.contains('is-source-dim'), true);
+  assert.equal(h.document.querySelector('#review-source-filter').hidden, false);
+  const inspectBtn = endnotes[1].querySelector('.endnote-inspect');
+  assert.ok(inspectBtn);
+  inspectBtn.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(inspected)), { id: 'seerist-lead-99', url: '', title: 'Seerist threat brief' });
+
+  // Mode toggle updates classes in place without tearing down DOM
+  readBtn.click();
+  assert.equal(readBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(h.document.querySelector('#review-legend').hidden, true);
+  assert.equal(claims[1].classList.contains('is-evidence'), false);
+  assert.strictEqual(h.document.querySelector('.page .claim[data-claim-idx="1"]'), claims[1]);
+
+  // Stakeholder defaults to Read mode (overlay off)
+  const shJourney = readyMemoJourney();
+  shJourney.memo.gate = { status: 'published' };
+  const sh = harness(shJourney, 'memo', {
+    memoReview: { ...reviewReady(), publishedArtifactRef: 'runs/fixture/published/memo.md' },
+    markdown: dupMarkdown
+  });
+  sh.C.access = () => ({ id: 'stakeholder', canReviewAndPublish: false, canViewUnpublished: false });
+  sh.C.panes.memo();
+  await sh.flush();
+  assert.equal(sh.document.querySelector('.review-toolbar .seg-btn[data-review-mode="text"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(sh.document.querySelector('#review-legend').hidden, true);
+});
+
+
 
 
