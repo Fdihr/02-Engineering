@@ -1398,17 +1398,35 @@
   }
   var ORG_DOMAIN_LABEL = { 'both': 'CTI & Physical', 'cti': 'CTI', 'physical-security': 'Physical Security' };
   var ORG_CATEGORY_LABEL = { 'footprint': 'Footprint', 'operations': 'Operations', 'market': 'Market', 'technology': 'Technology', 'supply-chain': 'Supply chain' };
-  var ORG_RELEVANCE_MARK = {
-    'direct': ['attention', 'Direct relevance'],
-    'indirect': ['partial', 'Indirect relevance'],
-    'watch': ['unclear', 'Situational watch'],
-    'none': ['covered', 'No Vestas exposure identified']
+  var ORG_RELEVANCE_PILL = {
+    'direct': ['is-direct', 'Direct relevance'],
+    'indirect': ['is-indirect', 'Indirect relevance'],
+    'watch': ['is-watch', 'Situational watch'],
+    'none': ['is-none', 'No Vestas exposure identified']
   };
   function domainLabel(domain) { return ORG_DOMAIN_LABEL[domain] || capital(humanise(domain || 'both')); }
   function categoryLabel(cat) { return ORG_CATEGORY_LABEL[cat] || capital(humanise(cat || '')); }
-  function orgRelevanceMark(level) {
-    var pair = ORG_RELEVANCE_MARK[level] || ['unclear', capital(humanise(level || 'watch'))];
-    return el('span', 'mark ' + pair[0], pair[1]);
+  function orgRelevancePill(level) {
+    var pair = ORG_RELEVANCE_PILL[level] || ['is-watch', capital(humanise(level || 'watch'))];
+    return el('span', 'desk-rel ' + pair[0], pair[1]);
+  }
+  function formatDocTitle(raw) {
+    return String(raw || '').replace(/\b(php|ics|scada|cve|dns|bgp|ddos|vpn|sql|api|cti|nato|tls|ssh|rdp|rce|siem|soc)\b/g, function (tok) {
+      return tok === 'ddos' ? 'DDoS' : tok.toUpperCase();
+    });
+  }
+  function splitTestPrefix(text) {
+    var raw = String(text || '').trim();
+    var m = /^\[TEST\]\s*/i.exec(raw);
+    return m ? { isTest: true, clean: raw.slice(m[0].length).trim() || raw } : { isTest: false, clean: raw };
+  }
+  function slugifyHeading(text, usedSlugs) {
+    var base = String(text || 'section').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'section';
+    var slug = base;
+    var n = 2;
+    while (usedSlugs && usedSlugs[slug]) { slug = base + '-' + n; n += 1; }
+    if (usedSlugs) usedSlugs[slug] = true;
+    return slug;
   }
 
   function memoAnchors(m) {
@@ -1473,6 +1491,23 @@
       return cl && cl.status === 'contested';
     });
   }
+  function anchorIsSingleOrLow(anchor, m) {
+    return anchor.claimIds.some(function (id) {
+      var cl = m.claims[id];
+      return cl && (Boolean(cl.singleSource) || String(cl.confidence || '').toLowerCase() === 'low');
+    });
+  }
+  function claimClassList(anchor, m, mode) {
+    var cls = ['claim'];
+    if (anchorHasCaveat(anchor, m)) cls.push('has-caveat');
+    if (mode === 'confidence') {
+      cls.push('is-evidence');
+      var shade = anchorShade(anchor, m);
+      if (shade) cls.push(shade);
+      if (anchorIsSingleOrLow(anchor, m)) cls.push('is-single-source');
+    }
+    return cls.join(' ');
+  }
   function shortPublisher(src) {
     var raw = (src && src.publisher) || '';
     if (!raw && src && src.url) {
@@ -1482,6 +1517,62 @@
     raw = raw.replace(/^www\./i, '').trim();
     if (!raw) return 'Source';
     return raw.length > 22 ? raw.slice(0, 20) + '…' : raw;
+  }
+  function resolveSourceRecord(j, s) {
+    var row = null;
+    var lead = null;
+    var sources = (j && Array.isArray(j.sources)) ? j.sources : [];
+    var leads = (j && Array.isArray(j.leads)) ? j.leads : [];
+    for (var i = 0; i < sources.length; i++) {
+      var candidate = sources[i];
+      if (!candidate) continue;
+      if ((s.noteId && candidate.noteId === s.noteId) ||
+          (s.candidateId && candidate.id === s.candidateId) ||
+          (s.url && candidate.url && candidate.url === s.url)) {
+        row = candidate;
+        break;
+      }
+    }
+    if (!row && s.publisher === 'app.seerist.com' && !s.url) {
+      for (var k = 0; k < sources.length; k++) {
+        if (sources[k] && sources[k].lead && !sources[k].url) { row = sources[k]; break; }
+      }
+    }
+    if (row && row.lead) lead = row.lead;
+    if (!lead) {
+      for (var l = 0; l < leads.length; l++) {
+        var ld = leads[l];
+        if (!ld) continue;
+        if ((s.candidateId && ld.providerItemId === s.candidateId) ||
+            (row && row.id && ld.providerItemId === row.id) ||
+            (s.url && ld.sourceUrl && ld.sourceUrl === s.url)) {
+          lead = ld;
+          break;
+        }
+      }
+    }
+    var rawTitle = s.title || '';
+    var titleIsHostOnly = !rawTitle || rawTitle === 'app.seerist.com' || rawTitle === s.noteId;
+    var title = (!titleIsHostOnly ? rawTitle : '') || (row && row.title) || (lead && lead.title) || rawTitle || 'Source';
+    var url = s.url || (row && row.url) || (lead && lead.sourceUrl) || '';
+    var publisher = s.publisher || (row && row.publisher) || '';
+    if (publisher === 'app.seerist.com' && (lead || (row && row.lead))) publisher = 'Seerist';
+    var publishedAt = s.publishedAt || (lead && lead.providerTimestamp) || '';
+    var id = s.candidateId || (row && row.id) || (lead && lead.providerItemId) || '';
+    var canInspect = Boolean((C.openSourceInspector && (id || url)) || (lead && lead.rawArtifactRef));
+    return { id: id, title: title, url: url, publisher: publisher, publishedAt: publishedAt, lead: lead, canInspect: canInspect };
+  }
+  function openMemoSourceInspector(j, s, label) {
+    var rec = resolveSourceRecord(j, s);
+    if (C.openSourceInspector && (rec.id || rec.url)) {
+      C.openSourceInspector({ id: rec.id, url: rec.url, title: splitTestPrefix(rec.title).clean || label || 'Source' });
+      return true;
+    }
+    if (rec.lead && rec.lead.rawArtifactRef) {
+      openSeeristLead(rec.lead, label || rec.title);
+      return true;
+    }
+    return false;
   }
   function memoRefs(m) {
     var refs = {};
@@ -1523,13 +1614,61 @@
       'Memo v' + (m.version || m.versions || 1),
       published ? 'Published' : 'Draft ready for Gate 2 review',
       plural(srcCount, 'assured source'),
-      'Written ' + when(m.createdAt),
-      m.limitedEvidence ? 'Limited evidence noted' : ''
+      'Written ' + when(m.createdAt)
     ].filter(Boolean).join(' · ');
   }
 
-  var review = { mode: 'text', selected: null, pinned: false, cleared: false, focusSourceNum: 0, order: [] };
+  var review = {
+    modeByRole: { analyst: null, stakeholder: null },
+    runId: '',
+    memoId: '',
+    selectedIndex: -1,
+    selected: null,
+    pinned: false,
+    cleared: false,
+    focusSourceNum: 0,
+    filterSourceNum: 0,
+    order: [],
+    sections: [],
+    activeContext: null,
+    hoverTrigger: null
+  };
   var hoverHideTimer = null;
+  var suppressFocusHover = false;
+
+  function reviewRoleKey() {
+    return (!C.access || C.access().canReviewAndPublish) ? 'analyst' : 'stakeholder';
+  }
+  function activeReviewMode() {
+    var role = reviewRoleKey();
+    if (review.modeByRole[role]) return review.modeByRole[role];
+    return role === 'analyst' ? 'confidence' : 'text';
+  }
+  function setActiveReviewMode(mode) {
+    review.modeByRole[reviewRoleKey()] = mode;
+  }
+  function hideHoverCard(restoreFocus) {
+    if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+    var hc = document.getElementById('claim-hover-card');
+    if (hc) hc.hidden = true;
+    var trigger = review.hoverTrigger;
+    review.hoverTrigger = null;
+    if (trigger) {
+      trigger.removeAttribute('aria-controls');
+      if (restoreFocus && document.contains(trigger)) {
+        suppressFocusHover = true;
+        try { trigger.focus(); } finally { suppressFocusHover = false; }
+      }
+    }
+  }
+  function scheduleHoverHide(delay) {
+    if (hoverHideTimer) clearTimeout(hoverHideTimer);
+    hoverHideTimer = setTimeout(function () {
+      var hc = document.getElementById('claim-hover-card');
+      if (hc && document.activeElement && hc.contains(document.activeElement)) return;
+      hideHoverCard(false);
+    }, delay || 140);
+  }
 
   function stripReaderNoise(raw) {
     return String(raw || '')
@@ -1584,7 +1723,7 @@
     return '';
   }
 
-  function populateHoverCard(card, anchor, ctx) {
+  function populateHoverCard(card, anchor, idx, ctx) {
     card.replaceChildren();
     var m = ctx.memo;
     var nums = ctx.refs ? sourceRefs(anchor, ctx) : [];
@@ -1594,15 +1733,18 @@
     var head = el('div', 'claim-hover-head');
     var srcWrap = el('div', 'claim-hover-sources');
     var firstExternalUrl = '';
+    var firstInspectable = null;
     nums.forEach(function (n) {
       var src = ctx.byNum[n];
-      if (!firstExternalUrl && src && /^https?:\/\//i.test(src.url || '')) firstExternalUrl = src.url;
-      var chip = el('button', 'claim-hover-src', '[' + n + '] ' + shortPublisher(src));
+      var rec = resolveSourceRecord(ctx.journey, src);
+      if (!firstExternalUrl && /^https?:\/\//i.test(rec.url || '')) firstExternalUrl = rec.url;
+      if (!firstInspectable && rec.canInspect) firstInspectable = src;
+      var chip = el('button', 'claim-hover-src', '[' + n + '] ' + shortPublisher({ publisher: rec.publisher, url: rec.url }));
       chip.type = 'button';
-      chip.title = 'Pin quote from ' + ((src && src.title) || ('Source ' + n));
+      chip.title = 'Pin quote from ' + (splitTestPrefix(rec.title).clean || ('Source ' + n));
       chip.addEventListener('click', function (e) {
         e.stopPropagation();
-        ctx.select(anchor, n);
+        ctx.select(idx, n);
       });
       srcWrap.appendChild(chip);
     });
@@ -1643,13 +1785,62 @@
 
     var foot = el('div', 'claim-hover-foot');
     add(foot, el('span', 'meta', anchor.contextCards && anchor.contextCards.length
-      ? 'Click to pin external quotes & Vestas context'
-      : 'Click sentence to pin all quotes'));
+      ? 'Click to pin quotes & Vestas context'
+      : 'Click to pin verbatim quotes'));
     if (firstExternalUrl && ctx.journey) {
       var ext = sourceAccessLink(ctx.journey, firstExternalUrl, 'Open source');
       if (ext) foot.appendChild(ext);
+    } else if (firstInspectable && ctx.journey) {
+      var inspectBtn = C.linkButton('Inspect source', function () {
+        hideHoverCard(false);
+        openMemoSourceInspector(ctx.journey, firstInspectable);
+      });
+      foot.appendChild(inspectBtn);
     }
     card.appendChild(foot);
+  }
+
+  function makeClaimSpan(anchor, text, ctx) {
+    ctx.used[anchor.claimIds.join(',')] = true;
+    var idx = ctx.order.length;
+    ctx.order.push(anchor);
+    var nums = ctx.refs ? sourceRefs(anchor, ctx) : [];
+    var btn = el('span', claimClassList(anchor, ctx.memo, ctx.mode));
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('data-claim-idx', String(idx));
+    if (nums.length) btn.setAttribute('data-src-nums', nums.join(','));
+    btn.tabIndex = 0;
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', function () { ctx.select(idx, 0); });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        ctx.select(idx, 0);
+      } else if (e.key === 'ArrowDown') {
+        var hc = document.getElementById('claim-hover-card');
+        if (hc && !hc.hidden && review.hoverTrigger === btn) {
+          var first = hc.querySelector('button, a[href]');
+          if (first) { e.preventDefault(); first.focus(); }
+        }
+      }
+    });
+    if (ctx.hover) {
+      btn.addEventListener('mouseenter', function () { ctx.hover(anchor, idx, btn); });
+      btn.addEventListener('focus', function () { ctx.hover(anchor, idx, btn); });
+      btn.addEventListener('mouseleave', function () { ctx.unhover(); });
+      btn.addEventListener('blur', function (e) {
+        var hc = document.getElementById('claim-hover-card');
+        if (hc && e.relatedTarget && hc.contains(e.relatedTarget)) return;
+        ctx.unhover();
+      });
+    }
+    inlineMarkdown(btn, text);
+    if (nums.length) {
+      var sup = el('sup', 'claim-ref' + (anchorHasCaveat(anchor, ctx.memo) ? ' is-caveat' : ''), nums.join(','));
+      sup.setAttribute('aria-hidden', 'true');
+      btn.appendChild(sup);
+    }
+    return btn;
   }
 
   var ORG_HORIZON_LABEL = { 'immediate': 'Immediate', 'near-term': 'Near-term', 'medium-term': 'Medium-term' };
@@ -1660,14 +1851,15 @@
     var box = el('section', 'vestas-implications');
     box.id = 'vestas-implications';
     box.setAttribute('aria-labelledby', 'h-vestas-implications');
+    if (ctx.sections) ctx.sections.push({ id: box.id, title: 'Implications for ' + orgName });
 
     var head = el('div', 'vestas-imp-head');
     var h4 = el('h4', null, 'Implications for ' + orgName);
     h4.id = 'h-vestas-implications';
     var badges = el('div', 'vestas-imp-badges');
-    add(badges, orgRelevanceMark(org.overallRelevance));
+    add(badges, orgRelevancePill(org.overallRelevance));
     if (org.contextPackVersion) {
-      add(badges, el('span', 'meta', 'Context pack v' + org.contextPackVersion));
+      add(badges, el('span', 'meta figures', 'Context pack v' + org.contextPackVersion));
     }
     add(head, h4, badges);
     box.appendChild(head);
@@ -1684,9 +1876,9 @@
         var li = el('li', 'vestas-imp-item');
         var metaRow = el('div', 'vestas-imp-meta');
         add(metaRow,
-          orgRelevanceMark(p.relevance),
+          orgRelevancePill(p.relevance),
           el('span', null, categoryLabel(p.category)),
-          p.horizon ? el('span', null, horizonLabel(p.horizon) + ' horizon') : null);
+          p.horizon ? el('span', null, '· ' + horizonLabel(p.horizon) + ' horizon') : null);
         li.appendChild(metaRow);
 
         var anchor = (ctx.anchors || []).filter(function (a) { return a.text === p.statement; })[0] || {
@@ -1698,58 +1890,43 @@
         };
 
         var stmtP = el('p', 'vestas-imp-statement');
+        var claimIdx = -1;
         if (anchor.claimIds && anchor.claimIds.length && ctx.select) {
-          ctx.used[anchor.claimIds.join(',')] = true;
-          if (ctx.order) ctx.order.push(anchor);
-          var selected = Boolean(ctx.selected && ctx.selected.text === anchor.text);
-          var btn = el('span', 'claim' + (ctx.mode === 'confidence' ? ' is-audit ' + anchorShade(anchor, ctx.memo) : ''));
-          btn.setAttribute('role', 'button');
-          btn.tabIndex = 0;
-          btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
-          if (selected && ctx.pinned) btn.setAttribute('data-pinned', 'true');
-          btn.addEventListener('click', function () { ctx.select(anchor, 0); });
-          btn.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.select(anchor, 0); }
-          });
-          if (ctx.hover) {
-            btn.addEventListener('mouseenter', function () { ctx.hover(anchor, btn); });
-            btn.addEventListener('focus', function () { ctx.hover(anchor, btn); });
-            btn.addEventListener('mouseleave', function () { ctx.unhover(); });
-            btn.addEventListener('blur', function () { ctx.unhover(); });
-          }
-          inlineMarkdown(btn, p.statement);
-          stmtP.appendChild(btn);
+          var claimEl = makeClaimSpan(anchor, p.statement, ctx);
+          claimIdx = Number(claimEl.getAttribute('data-claim-idx'));
+          stmtP.appendChild(claimEl);
         } else {
           inlineMarkdown(stmtP, p.statement);
         }
         li.appendChild(stmtP);
 
-        if (p.mechanism) {
-          add(li, el('p', 'vestas-imp-mechanism', p.mechanism));
+        var ctxCards = Array.isArray(p.contextCards) ? p.contextCards : [];
+        if (p.mechanism || ctxCards.length) {
+          var det = el('details', 'vestas-pathway-details');
+          var sumLabel = p.mechanism && ctxCards.length
+            ? ('Rationale & ' + orgName + ' context (' + ctxCards.length + ')')
+            : ctxCards.length
+            ? (orgName + ' context (' + ctxCards.length + ')')
+            : 'Pathway rationale';
+          add(det, el('summary', null, sumLabel));
+          var detBody = el('div', 'vestas-pathway-body');
+          if (p.mechanism) add(detBody, el('p', 'vestas-imp-mechanism', p.mechanism));
+          if (ctxCards.length) {
+            var lineage = el('div', 'vestas-imp-lineage');
+            ctxCards.forEach(function (cc) {
+              var ctxChip = el('button', 'vestas-ctx-chip', orgName + ' · ' + (cc.title || cc.id));
+              ctxChip.type = 'button';
+              ctxChip.title = categoryLabel(cc.category) + ' (' + domainLabel(cc.domain) + '): ' + (cc.statement || '');
+              if (ctx.select && claimIdx >= 0) {
+                ctxChip.addEventListener('click', function () { ctx.select(claimIdx, 0); });
+              }
+              lineage.appendChild(ctxChip);
+            });
+            detBody.appendChild(lineage);
+          }
+          det.appendChild(detBody);
+          li.appendChild(det);
         }
-
-        var lineage = el('div', 'vestas-imp-lineage');
-        var nums = ctx.refs ? sourceRefs(anchor, ctx) : [];
-        nums.forEach(function (n) {
-          var src = ctx.byNum && ctx.byNum[n];
-          var srcChip = el('button', 'claim-hover-src', '[' + n + '] ' + shortPublisher(src));
-          srcChip.type = 'button';
-          srcChip.title = 'Inspect quote from ' + ((src && src.title) || ('Source ' + n));
-          if (ctx.select) {
-            srcChip.addEventListener('click', function () { ctx.select(anchor, n); });
-          }
-          lineage.appendChild(srcChip);
-        });
-        (p.contextCards || []).forEach(function (cc) {
-          var ctxChip = el('button', 'vestas-ctx-chip', orgName + ' · ' + (cc.title || cc.id));
-          ctxChip.type = 'button';
-          ctxChip.title = categoryLabel(cc.category) + ' (' + domainLabel(cc.domain) + '): ' + (cc.statement || '');
-          if (ctx.select) {
-            ctxChip.addEventListener('click', function () { ctx.select(anchor, 0); });
-          }
-          lineage.appendChild(ctxChip);
-        });
-        if (lineage.childNodes.length) li.appendChild(lineage);
         ul.appendChild(li);
       });
       box.appendChild(ul);
@@ -1764,16 +1941,19 @@
       seenVerify[key] = true;
       verifyItems.push(clean);
     }
+    pathways.forEach(function (p) {
+      ((p && p.contextCards) || []).forEach(function (cc) { if (cc && cc.verifyInternally) pushVerify(cc.verifyInternally); });
+    });
     (org.internalVerificationGaps || []).forEach(pushVerify);
     if (verifyItems.length) {
-      var verWrap = el('div', 'vestas-imp-verify');
-      add(verWrap, el('h5', null, 'Verify internally'));
+      var verDet = el('details', 'vestas-imp-verify');
+      add(verDet, el('summary', null, 'Verify internally (' + verifyItems.length + ')'));
       var verList = el('ul', 'vestas-verify-list');
       verifyItems.forEach(function (item) {
         add(verList, el('li', null, item));
       });
-      verWrap.appendChild(verList);
-      box.appendChild(verWrap);
+      verDet.appendChild(verList);
+      box.appendChild(verDet);
     }
     return box;
   }
@@ -1786,6 +1966,7 @@
     var section = '';
     var skipOrgSection = false;
     var orgMounted = false;
+    var usedSlugs = {};
     function matchJudgement(item, m) {
       var bare = stripReaderNoise(item).replace(/\s*\(\s*[a-z-]+ confidence\s*\)\s*$/i, '').trim();
       return (m.keyJudgments || []).filter(function (k) { return k.text === bare; })[0] || null;
@@ -1794,27 +1975,7 @@
       var clean = ctx.anchors ? stripReaderNoise(raw) : raw;
       (ctx.anchors ? splitByAnchors(clean, ctx.anchors) : [{ text: clean }]).forEach(function (seg) {
         if (!seg.anchor) return inlineMarkdown(node, seg.text);
-        var anchor = seg.anchor;
-        ctx.used[anchor.claimIds.join(',')] = true;
-        if (ctx.order) ctx.order.push(anchor);
-        var selected = Boolean(ctx.selected && ctx.selected.text === anchor.text);
-        var btn = el('span', 'claim' + (ctx.mode === 'confidence' ? ' is-audit ' + anchorShade(anchor, ctx.memo) : ''));
-        btn.setAttribute('role', 'button');
-        btn.tabIndex = 0;
-        btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
-        if (selected && ctx.pinned) btn.setAttribute('data-pinned', 'true');
-        btn.addEventListener('click', function () { ctx.select(anchor, 0); });
-        btn.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.select(anchor, 0); }
-        });
-        if (ctx.hover) {
-          btn.addEventListener('mouseenter', function () { ctx.hover(anchor, btn); });
-          btn.addEventListener('focus', function () { ctx.hover(anchor, btn); });
-          btn.addEventListener('mouseleave', function () { ctx.unhover(); });
-          btn.addEventListener('blur', function () { ctx.unhover(); });
-        }
-        inlineMarkdown(btn, seg.text);
-        node.appendChild(btn);
+        node.appendChild(makeClaimSpan(seg.anchor, seg.text, ctx));
       });
     }
     var isV4 = Boolean(ctx.memo && Number(ctx.memo.memoStandardVersion || 0) >= 4);
@@ -1848,8 +2009,12 @@
         flush();
         if (h[1].length === 1) {
           skipOrgSection = false;
-          add(root, el('h3', 'doc-title', h[2]));
-          if (!isV4 && ctx.subtitle) add(root, el('p', 'doc-meta', ctx.subtitle));
+          var h3 = el('h3', 'doc-title', formatDocTitle(h[2]));
+          h3.id = 'memo-doc-title';
+          root.appendChild(h3);
+          if (!isV4 && ctx.subtitle) {
+            add(root, el('p', 'doc-meta', ctx.subtitle));
+          }
         } else if (h[1].length === 2) {
           if (ctx.memo && ctx.memo.organizationalImplications && /^implications for /i.test(h[2])) {
             skipOrgSection = true;
@@ -1861,9 +2026,17 @@
           }
           skipOrgSection = false;
           section = h[2].toLowerCase();
+          var slug = slugifyHeading(h[2], usedSlugs);
+          var secId = 'memo-sec-' + slug;
+          var headId = 'h-memo-sec-' + slug;
           container = el('section');
-          add(container, el('h4', null, h[2]));
+          container.id = secId;
+          container.setAttribute('aria-labelledby', headId);
+          var h4 = el('h4', null, h[2]);
+          h4.id = headId;
+          container.appendChild(h4);
           root.appendChild(container);
+          if (ctx.sections) ctx.sections.push({ id: secId, title: h[2] });
         } else {
           add(container, el('h5', null, h[2]));
         }
@@ -1891,8 +2064,10 @@
   }
 
   function copyMarkdownButton(m, cls) {
-    var wrap = el('span', 'btn-row');
-    var status = el('span', 'meta');
+    var wrap = el('span', 'copy-md-wrap');
+    var status = el('span', 'meta copy-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
     var copy = el('button', cls || 'btn-secondary', 'Copy Markdown');
     copy.type = 'button';
     copy.addEventListener('click', function () {
@@ -1912,14 +2087,16 @@
 
   function editorialRevisionDrawer(m, mr) {
     if (!mr || !mr.target || mr.target.memoId !== m.id) return null;
-    var det = el('details', 'drawer');
-    add(det, el('summary', null, 'Request editorial revision (optional)'));
-    var body = el('div', 'form-grid');
+    var det = el('details', 'rail-revision');
+    det.id = 'editorial-revision-drawer';
+    var sum = el('summary', 'rail-revision-summary', 'Request revision');
+    add(det, sum);
+    var body = el('div', 'rail-revision-body form-grid');
     var key = 'editorial-rev:' + state.runId + ':' + m.id;
     var feedback = C.textInput(key, '', 'Describe the tone, structure, or wording refinement you want…', true, 3);
     feedback.maxLength = 2000;
     var err = el('p', 'meta fail');
-    var submit = C.actButton('Revise memo wording', 'btn-secondary', function () {
+    var submit = C.actButton('Revise memo wording', 'btn-secondary btn-sm', function () {
       var text = feedback.value.trim();
       if (text.length < 3) { err.textContent = 'Enter at least a short editorial note first.'; feedback.focus(); return; }
       if (!C.analyst()) { err.textContent = 'Enter your analyst ID in the top bar first.'; return; }
@@ -1951,6 +2128,29 @@
     return det;
   }
 
+  function isNearDuplicateQuote(quote, noteText) {
+    if (!quote || !noteText) return false;
+    var norm = function (s) {
+      return String(s || '').toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+    };
+    var qNorm = norm(quote);
+    var tNorm = norm(noteText);
+    if (!tNorm || qNorm === tNorm || qNorm.indexOf(tNorm) >= 0 || tNorm.indexOf(qNorm) >= 0) return true;
+    var stop = { the: 1, and: 1, for: 1, that: 1, with: 1, from: 1, this: 1, were: 1, have: 1, has: 1, are: 1, was: 1 };
+    var words = function (s) {
+      var map = {};
+      s.split(' ').forEach(function (w) { if (w.length >= 3 && !stop[w]) map[w] = true; });
+      return map;
+    };
+    var qW = words(qNorm);
+    var tW = words(tNorm);
+    var tKeys = Object.keys(tW);
+    if (!tKeys.length) return true;
+    var shared = 0;
+    tKeys.forEach(function (k) { if (qW[k]) shared += 1; });
+    return (shared / tKeys.length) >= 0.55;
+  }
+
   function publishBox(m) {
     var box = el('div', 'publish-box');
     var mr = state.view && state.view.memoReview;
@@ -1960,12 +2160,12 @@
 
     var published = Boolean((mr && mr.publishedArtifactRef) || (m.gate && m.gate.status === 'published'));
     if (published) {
-      var headPub = el('div', 'section-head');
+      var headPub = el('div', 'pillar-dock-head');
       add(headPub, el('h3', null, canReview ? 'Gate 2 · Published' : 'Published briefing'), el('span', 'mark done', 'Published'));
       add(box, headPub,
         el('p', 'meta', 'Published by ' + ((mr && mr.publishedBy) || C.analyst() || 'CTI team') + ((mr && mr.publishedAt) ? ' · ' + when(mr.publishedAt) : '') + '.'));
-      var dlRow = el('div', 'btn-row');
-      var dl = el('a', 'btn-primary', 'Download published package');
+      var dlRow = el('div', 'pillar-actions');
+      var dl = el('a', 'btn-primary btn-sm', 'Download published package');
       dl.href = '/api/published-memo?run=' + encodeURIComponent(state.runId) + '&memo=' + encodeURIComponent(m.id);
       add(dlRow, dl);
       box.appendChild(dlRow);
@@ -1973,7 +2173,7 @@
     }
 
     if (!canReview) {
-      var headRo = el('div', 'section-head');
+      var headRo = el('div', 'pillar-dock-head');
       add(headRo, el('h3', null, 'Read-only view'), el('span', 'mark', 'Unpublished'));
       add(box, headRo, el('p', 'meta', 'Publication and revision controls are available in Analyst view.'));
       return box;
@@ -1982,14 +2182,14 @@
     if (mr && mr.decision && mr.decision.decision === 'revision-requested') {
       var runningRev = Boolean(rev && (rev.workerActive || rev.status === 'starting' || rev.status === 'running'));
       var authorizedRev = Boolean(rev && rev.authorized);
-      var headRev = el('div', 'section-head');
+      var headRev = el('div', 'pillar-dock-head');
       add(headRev, el('h3', null, 'Editorial revision'), runningRev ? el('span', 'ai-mark', 'Revising') : el('span', 'mark attention', 'Requested'));
-      add(box, headRev, el('p', 'prose', mr.decision.feedback || 'Editorial revision requested.'));
+      add(box, headRev, el('p', 'meta', mr.decision.feedback || 'Editorial revision requested.'));
       if (rev && (rev.error || rev.launcherError)) {
         add(box, el('p', 'meta fail', rev.error || rev.launcherError));
       }
       var revBtn = C.actButton(runningRev ? 'Revision running…' : authorizedRev ? 'Resume editorial revision' : 'Run editorial revision',
-        'btn-primary', function () {
+        'btn-primary btn-sm', function () {
           C.postAction({
             action: authorizedRev ? 'resume-memo-revision' : 'start-memo-revision',
             runId: state.runId,
@@ -1997,29 +2197,31 @@
             reviewerId: C.analyst()
           }, 'Running editorial revision');
         }, true, runningRev);
-      add(box, add(el('div', 'btn-row'), revBtn));
+      add(box, add(el('div', 'pillar-actions'), revBtn));
       return box;
     }
 
     if (mr && mr.decision && mr.decision.decision === 'approved' && !mr.publishedArtifactRef) {
-      var headApp = el('div', 'section-head');
+      var headApp = el('div', 'pillar-dock-head');
       add(headApp, el('h3', null, 'Gate 2 · Approved'), el('span', 'mark covered', 'Approved'));
       add(box, headApp, el('p', 'meta', 'Approved by ' + mr.decision.reviewerId + '. Create the immutable publication package to finish.'));
-      var pkgBtn = C.actButton('Publish memo', 'btn-primary', function () {
+      var pkgBtn = C.actButton('Publish memo', 'btn-primary btn-sm', function () {
         C.postAction({ action: 'publish-memo', runId: state.runId, memoId: m.id, publisherId: C.analyst() }, 'Publishing memo');
       }, true);
       pkgBtn.id = 'btn-publish-memo';
-      add(box, add(el('div', 'btn-row'), pkgBtn));
+      add(box, add(el('div', 'pillar-actions'), pkgBtn));
       return box;
     }
 
     var canOneClickPublish = Boolean(mr && !mr.error && mr.target && mr.target.memoId === m.id && mr.approvalAvailable);
     if (canOneClickPublish) {
-      var headReady = el('div', 'section-head');
-      add(headReady, el('h3', null, 'Gate 2 · Publication'), el('span', 'mark covered', 'Ready'));
-      add(box, headReady,
-        el('p', 'meta', 'Hover any sentence in the memo to preview its sources and confidence, or click to pin verbatim quotes in the inspector. Publish when satisfied.'));
-      var pubBtn = C.actButton('Publish memo', 'btn-primary', function () {
+      var headReady = el('div', 'pillar-dock-head');
+      add(headReady, el('h3', null, 'Publication'), el('span', 'mark covered', 'Ready'));
+      box.appendChild(headReady);
+
+      var revDrawer = editorialRevisionDrawer(m, mr);
+      var actionRow = el('div', 'pillar-actions');
+      var pubBtn = C.actButton('Publish memo', 'btn-primary btn-sm', function () {
         C.postAction({
           action: 'approve-and-publish',
           runId: state.runId,
@@ -2029,15 +2231,42 @@
         }, 'Approving and publishing memo');
       }, true);
       pubBtn.id = 'btn-publish-memo';
-      add(box, add(el('div', 'btn-row'), pubBtn));
-      if (!C.analyst()) add(box, el('p', 'meta', 'Enter your analyst ID in the top bar to enable publication.'));
-      var revDrawer = editorialRevisionDrawer(m, mr);
+      actionRow.appendChild(pubBtn);
+
+      if (revDrawer) {
+        var revToggle = el('button', 'btn-ghost btn-sm', 'Request revision');
+        revToggle.type = 'button';
+        revToggle.setAttribute('aria-expanded', 'false');
+        revToggle.setAttribute('aria-controls', 'editorial-revision-drawer');
+        revToggle.addEventListener('click', function () {
+          revDrawer.open = !revDrawer.open;
+          revToggle.setAttribute('aria-expanded', revDrawer.open ? 'true' : 'false');
+          if (revDrawer.open) {
+            var ta = revDrawer.querySelector('textarea');
+            if (ta && ta.focus) ta.focus();
+          }
+        });
+        actionRow.appendChild(revToggle);
+      }
+      box.appendChild(actionRow);
+
+      if (!C.analyst()) {
+        var idRow = el('div', 'pillar-analyst-hint');
+        var focusBtn = el('button', 'btn-link', 'Set analyst ID ↑');
+        focusBtn.type = 'button';
+        focusBtn.addEventListener('click', function () {
+          var inp = document.getElementById('analyst-input') || document.querySelector('.shell-input');
+          if (inp && inp.focus) { inp.focus(); if (inp.select) inp.select(); }
+        });
+        add(idRow, el('span', 'meta', 'Required to publish: '), focusBtn);
+        box.appendChild(idRow);
+      }
       if (revDrawer) box.appendChild(revDrawer);
       return box;
     }
 
-    var headRefresh = el('div', 'section-head');
-    add(headRefresh, el('h3', null, 'Gate 2 · Draft status'), el('span', 'mark attention', 'Needs refresh'));
+    var headRefresh = el('div', 'pillar-dock-head');
+    add(headRefresh, el('h3', null, 'Draft status'), el('span', 'mark attention', 'Needs refresh'));
     var rawErr = (mr && mr.error) ? String(mr.error) : '';
     var reasonText = (mr && mr.approvalBlockers && mr.approvalBlockers.length)
       ? 'Recorded under an earlier draft state (' + mr.approvalBlockers.map(humanise).join(', ') + '). Run the automated pipeline to produce a publication-ready v2 memo.'
@@ -2048,87 +2277,120 @@
     var reasonEl = el('p', 'meta', reasonText);
     if (rawErr && reasonText !== rawErr) reasonEl.title = rawErr;
     add(box, headRefresh, reasonEl);
-    var regen = C.actButton('Regenerate memo automatically', 'btn-primary', function () {
+    var regen = C.actButton('Regenerate memo automatically', 'btn-primary btn-sm', function () {
       C.postAction(pipelinePayload(), 'Running automated pipeline');
     }, true);
-    add(box, add(el('div', 'btn-row'), regen));
+    add(box, add(el('div', 'pillar-actions'), regen));
     return box;
   }
 
   function quoteInspector(m, j, sel, refInfo) {
-    var sec = el('div', 'panel-sec');
+    var sec = el('div', 'inspector-panel');
     sec.id = 'quote-inspector';
-    var selSummary = sel
-      ? [plural(sel.claimIds.length, 'claim'), (sel.contextCards && sel.contextCards.length) ? plural(sel.contextCards.length, 'context card') : ''].filter(Boolean).join(' · ')
-      : '';
-    add(sec, C.sectionHead('Source & quote inspector', 'h3', el('span', 'meta', selSummary)));
+    var countBits = [];
+    if (sel) {
+      countBits.push(plural(sel.claimIds.length, 'claim'));
+      if (sel.contextCards && sel.contextCards.length) countBits.push(plural(sel.contextCards.length, 'context card'));
+    }
+    var head = el('div', 'inspector-head');
+    add(head, el('h3', null, 'Evidence'), el('span', 'meta figures', countBits.join(' · ')));
+    sec.appendChild(head);
+
     if (!sel) {
-      add(sec, el('p', 'meta', 'Hover any sentence in the memo to preview its sources, or click a sentence (or press J / K) to pin its verbatim quotes here.'));
+      add(sec, el('p', 'meta inspector-empty', 'Select any sentence in the memo (or step with J / K) to inspect its supporting sources and verbatim quotes here.'));
       return sec;
     }
-    add(sec, el('p', 'panel-claim', sel.text));
+
+    var anchorEl = el('p', 'panel-claim', sel.text);
+    anchorEl.title = sel.text;
+    sec.appendChild(anchorEl);
     var round = (j.rounds || []).filter(function (r) { return r.index === m.roundIndex; })[0];
 
     sel.claimIds.forEach(function (id) {
       var claim = m.claims[id];
       if (!claim) return;
       var roundClaim = round ? (round.claims || []).filter(function (c) { return c.claimId === id; })[0] : null;
+      var challenges = (claim.challenges && claim.challenges.length ? claim.challenges : (roundClaim && roundClaim.challenges)) || [];
+
       var marks = el('div', 'panel-marks');
       add(marks,
         claimStatusMark(claim.status),
         el('span', 'meta', [
           claim.confidence ? capital(claim.confidence) + ' confidence' : '',
-          claim.singleSource ? 'Single-source claim' : ''
+          claim.singleSource ? 'Single-source' : ''
         ].filter(Boolean).join(' · ')));
       sec.appendChild(marks);
 
-      (claim.sources || []).forEach(function (src) {
+      if (challenges.length) {
+        var cavBox = el('div', 'inspector-caveats');
+        add(cavBox, el('div', 'inspector-caveats-head', challenges.length === 1 ? 'Analytical caveat' : 'Analytical caveats (' + challenges.length + ')'));
+        challenges.forEach(function (ch) {
+          add(cavBox, el('p', 'inspector-caveat-item', capital(humanise(ch.check || ch.challengeType || 'caveat')) + ': ' + (ch.rationale || ch.description || '')));
+        });
+        sec.appendChild(cavBox);
+      }
+
+      var srcs = claim.sources || [];
+      srcs.forEach(function (src) {
         var num = refInfo.refs[src.noteId];
+        var rec = resolveSourceRecord(j, src);
+        var titleInfo = splitTestPrefix(rec.title);
         var card = el('div', 'inspector-source');
         if (review.focusSourceNum && review.focusSourceNum === num) card.setAttribute('data-focused', 'true');
-        var head = el('div', 'inspector-source-head');
-        var labelLeft = el('strong', null, (num ? '[' + num + '] ' : '') + (src.publisher || shortPublisher(src)));
-        var openLink = sourceAccessLink(j, src.url, /^https?:\/\//i.test(src.url || '') ? 'Open source' : 'Read report');
-        add(head, labelLeft, openLink);
-        card.appendChild(head);
 
-        var metaBits = [src.title];
-        if (src.publishedAt) metaBits.push(src.publishedAt.slice(0, 10));
+        var srcHead = el('div', 'inspector-source-head');
+        var idWrap = el('span', 'inspector-source-id');
+        if (num) add(idWrap, el('span', 'inspector-src-num figures', String(num)));
+        add(idWrap, el('strong', null, rec.publisher || shortPublisher(rec)));
+        if (titleInfo.isTest) add(idWrap, el('span', 'test-pill', 'Test'));
+
+        var actionNode = null;
+        if (/^https?:\/\//i.test(rec.url || '')) {
+          actionNode = sourceAccessLink(j, rec.url, 'Open source');
+        } else if (rec.canInspect) {
+          actionNode = C.linkButton('Inspect source', function () {
+            openMemoSourceInspector(j, src, titleInfo.clean);
+          });
+        }
+        add(srcHead, idWrap, actionNode);
+        card.appendChild(srcHead);
+
+        var metaBits = [titleInfo.clean];
+        if (rec.publishedAt) metaBits.push(rec.publishedAt.slice(0, 10));
         if (src.credibility) metaBits.push(humanise(src.credibility));
-        add(card, el('div', 'meta', metaBits.filter(Boolean).join(' · ')));
+        var metaText = metaBits.filter(Boolean).join(' · ');
+        if (metaText) {
+          var metaRow = el('div', 'meta inspector-source-meta', metaText);
+          metaRow.title = metaText;
+          card.appendChild(metaRow);
+        }
 
         if (src.quotes && src.quotes.length) {
           src.quotes.forEach(function (q) {
             if (q.quote) add(card, el('blockquote', 'inspector-quote', '“' + q.quote + '”'));
-            if (q.text && q.text !== q.quote) add(card, el('div', 'meta', q.text));
+            if (q.text && !isNearDuplicateQuote(q.quote, q.text)) {
+              var obsDet = el('details', 'inspector-obs-note');
+              add(obsDet, el('summary', null, 'Observation note'), el('p', 'meta', q.text));
+              card.appendChild(obsDet);
+            }
           });
         } else {
           add(card, el('div', 'meta', 'Supporting source note recorded without an extracted quote excerpt.'));
         }
         sec.appendChild(card);
       });
-
-      var challenges = (claim.challenges && claim.challenges.length ? claim.challenges : (roundClaim && roundClaim.challenges)) || [];
-      if (challenges.length) {
-        var cavBox = el('div', 'trace-claim');
-        add(cavBox, el('div', 'form-label', 'Analytical caveats (' + challenges.length + ')'));
-        challenges.forEach(function (ch) {
-          add(cavBox, el('p', 'meta', capital(humanise(ch.check || ch.challengeType || 'caveat')) + ': ' + (ch.rationale || ch.description || '')));
-        });
-        sec.appendChild(cavBox);
-      }
     });
 
     if (sel.contextCards && sel.contextCards.length) {
       var ctxSec = el('div', 'inspector-context');
-      add(ctxSec, el('div', 'form-label', 'Vestas context basis (' + sel.contextCards.length + ')'));
+      add(ctxSec, el('div', 'inspector-subhead', 'Vestas context basis (' + sel.contextCards.length + ')'));
       sel.contextCards.forEach(function (cc) {
         var item = el('div', 'inspector-context-item');
-        var head = el('div', 'inspector-context-head');
-        add(head,
+        var cHead = el('div', 'inspector-context-head');
+        add(cHead,
           el('strong', null, cc.title || cc.id),
           el('span', 'meta', categoryLabel(cc.category) + ' · ' + domainLabel(cc.domain)));
-        add(item, head, el('p', 'prose', cc.statement || ''));
+        add(item, cHead, el('p', 'inspector-context-copy', cc.statement || ''));
         if (Array.isArray(cc.dataPoints) && cc.dataPoints.length) {
           var dpSummary = cc.dataPoints.map(function (dp) { return dp.label; }).filter(Boolean).join(' · ');
           if (dpSummary) item.appendChild(el('p', 'meta inspector-datapoints', dpSummary));
@@ -2143,10 +2405,15 @@
   function verificationDrawer(m) {
     var checks = (m.verification && m.verification.checks) || [];
     var passed = checks.filter(function (c) { return c.status === 'pass'; }).length;
-    var det = el('details', 'drawer');
-    var label = checks.length ? ('Verification & provenance · ' + passed + '/' + checks.length + ' checks passed') : 'Verification & provenance';
-    add(det, el('summary', null, label));
-    var body = el('div', 'panel-sec');
+    var det = el('details', 'pillar-checks');
+    var sum = el('summary', 'pillar-checks-summary');
+    var left = el('span', 'pillar-checks-label', 'Verification & provenance');
+    var right = el('span', 'pillar-checks-count figures' + (checks.length && passed === checks.length ? ' is-ok' : ''),
+      checks.length ? (passed + '/' + checks.length + ' checks passed') : 'Details');
+    add(sum, left, right);
+    det.appendChild(sum);
+
+    var body = el('div', 'pillar-checks-body');
     if (m.sourcing && m.sourcing.text) {
       add(body, el('p', 'panel-head', 'Sourcing summary'), el('p', 'meta', m.sourcing.text));
     }
@@ -2186,96 +2453,286 @@
     return det;
   }
 
+  function syncToolbarSubVisibility(root) {
+    var scope = root || document;
+    var sub = scope.querySelector('.review-toolbar-sub');
+    if (!sub) return;
+    var flt = scope.querySelector('#review-source-filter');
+    sub.hidden = Boolean(!flt || flt.hidden);
+  }
+
+  function syncReviewModeInPlace(newMode, root) {
+    var scope = root || document;
+    var ctx = review.activeContext;
+    if (!ctx) return;
+    setActiveReviewMode(newMode);
+    var m = ctx.memo;
+    var claims = scope.querySelectorAll('.page .claim[data-claim-idx]');
+    for (var i = 0; i < claims.length; i++) {
+      var node = claims[i];
+      var idx = Number(node.getAttribute('data-claim-idx'));
+      var anchor = review.order[idx];
+      if (!anchor) continue;
+      var wasMatch = node.classList.contains('is-source-match');
+      var wasDim = node.classList.contains('is-source-dim');
+      node.className = claimClassList(anchor, m, newMode);
+      if (wasMatch) node.classList.add('is-source-match');
+      if (wasDim) node.classList.add('is-source-dim');
+    }
+    var segBtns = scope.querySelectorAll('.review-toolbar .seg-btn[data-review-mode]');
+    for (var b = 0; b < segBtns.length; b++) {
+      segBtns[b].setAttribute('aria-pressed', segBtns[b].getAttribute('data-review-mode') === newMode ? 'true' : 'false');
+    }
+    var leg = scope.querySelector('#review-legend');
+    if (leg) leg.hidden = newMode !== 'confidence';
+    syncToolbarSubVisibility(scope);
+  }
+
+  function syncMemoReviewInPlace(opts) {
+    opts = opts || {};
+    var scope = opts.root || document;
+    var ctx = review.activeContext;
+    if (!ctx) return;
+    var order = review.order || [];
+    var idx = review.cleared ? -1 : review.selectedIndex;
+    var sel = (idx >= 0 && idx < order.length) ? order[idx] : null;
+    review.selected = sel;
+    var filterNum = review.filterSourceNum || 0;
+
+    var activeNode = null;
+    var nodes = scope.querySelectorAll('.page .claim[data-claim-idx]');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var nIdx = Number(node.getAttribute('data-claim-idx'));
+      var isSel = !review.cleared && idx === nIdx;
+      node.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      if (isSel && review.pinned) node.setAttribute('data-pinned', 'true');
+      else node.removeAttribute('data-pinned');
+      if (isSel) activeNode = node;
+
+      if (filterNum > 0) {
+        var rawNums = (node.getAttribute('data-src-nums') || '').split(',');
+        var matches = rawNums.indexOf(String(filterNum)) >= 0;
+        node.classList.toggle('is-source-match', matches);
+        node.classList.toggle('is-source-dim', !matches);
+      } else {
+        node.classList.remove('is-source-match', 'is-source-dim');
+      }
+    }
+
+    var posEl = scope.querySelector('#review-claim-pos');
+    if (posEl) {
+      if (!order.length) posEl.textContent = 'No claims';
+      else if (idx >= 0) posEl.textContent = 'Claim ' + (idx + 1) + ' / ' + order.length;
+      else posEl.textContent = '0 / ' + order.length + ' claims';
+    }
+    var prevBtn = scope.querySelector('#btn-prev-claim');
+    var nextBtn = scope.querySelector('#btn-next-claim');
+    if (prevBtn) prevBtn.disabled = !order.length || idx <= 0;
+    if (nextBtn) nextBtn.disabled = !order.length || (idx >= 0 && idx >= order.length - 1);
+
+    var fltEl = scope.querySelector('#review-source-filter');
+    if (fltEl) {
+      fltEl.replaceChildren();
+      if (filterNum > 0 && ctx.refInfo && ctx.refInfo.byNum[filterNum]) {
+        var src = ctx.refInfo.byNum[filterNum];
+        var rec = resolveSourceRecord(ctx.journey, src);
+        var count = (ctx.sourceClaimCounts && ctx.sourceClaimCounts[filterNum]) || 0;
+        add(fltEl,
+          el('span', 'meta', 'Showing ' + plural(count, 'claim') + ' citing [' + filterNum + '] ' + (rec.publisher || shortPublisher(rec))));
+        var clr = el('button', 'btn-link', 'Clear filter');
+        clr.type = 'button';
+        clr.addEventListener('click', function () {
+          review.filterSourceNum = 0;
+          syncMemoReviewInPlace({});
+        });
+        fltEl.appendChild(clr);
+        fltEl.hidden = false;
+      } else {
+        fltEl.hidden = true;
+      }
+    }
+    syncToolbarSubVisibility(scope);
+
+    var endBtns = scope.querySelectorAll('.endnote-filter[data-source-num]');
+    for (var eIdx = 0; eIdx < endBtns.length; eIdx++) {
+      var eb = endBtns[eIdx];
+      var sNum = Number(eb.getAttribute('data-source-num'));
+      eb.setAttribute('aria-pressed', filterNum === sNum ? 'true' : 'false');
+    }
+
+    if (!opts.skipInspector) {
+      var curInsp = scope.querySelector('#quote-inspector');
+      if (curInsp && curInsp.parentNode) {
+        curInsp.parentNode.replaceChild(quoteInspector(ctx.memo, ctx.journey, sel, ctx.refInfo), curInsp);
+      }
+    }
+
+    if (activeNode) {
+      if (opts.scroll && activeNode.scrollIntoView) {
+        activeNode.scrollIntoView({ block: 'nearest' });
+      }
+      if (opts.focusClaim && activeNode.focus) {
+        suppressFocusHover = true;
+        try { activeNode.focus({ preventScroll: true }); } catch (_) { activeNode.focus(); }
+        suppressFocusHover = false;
+      }
+    }
+  }
+
+  function selectClaimByIndex(idx, sourceNum, opts) {
+    opts = opts || {};
+    var order = review.order || [];
+    if (idx < 0 || idx >= order.length) return;
+    var forceSelect = Boolean(opts.forceSelect || sourceNum);
+    var same = !forceSelect && review.pinned && review.selectedIndex === idx && (!sourceNum || review.focusSourceNum === sourceNum);
+    review.cleared = Boolean(same);
+    review.pinned = !same;
+    review.selectedIndex = same ? -1 : idx;
+    review.selected = same ? null : order[idx];
+    review.focusSourceNum = same ? 0 : (sourceNum || 0);
+    if (opts.hideHover) hideHoverCard(false);
+    syncMemoReviewInPlace({ scroll: Boolean(opts.scroll), focusClaim: Boolean(opts.focusClaim) });
+  }
+
+  function stepClaim(dir, opts) {
+    var order = review.order || [];
+    if (!order.length) return;
+    var at = review.cleared ? -1 : review.selectedIndex;
+    var next = at < 0 ? (dir > 0 ? 0 : order.length - 1) : Math.max(0, Math.min(order.length - 1, at + dir));
+    selectClaimByIndex(next, 0, {
+      forceSelect: true,
+      scroll: true,
+      focusClaim: Boolean(opts && opts.focusClaim),
+      hideHover: true
+    });
+  }
+
+  function jumpNextCaveat() {
+    var ctx = review.activeContext;
+    var list = (ctx && ctx.caveatIndices) || [];
+    if (!list.length) return;
+    var at = review.cleared ? -1 : review.selectedIndex;
+    var target = list[0];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] > at) { target = list[i]; break; }
+    }
+    selectClaimByIndex(target, 0, { forceSelect: true, scroll: true, hideHover: true });
+  }
+
+  function toggleSourceFilter(sourceNum) {
+    var next = review.filterSourceNum === sourceNum ? 0 : sourceNum;
+    review.filterSourceNum = next;
+    if (next > 0 && review.activeContext) {
+      var ctx = review.activeContext;
+      var curAnchor = review.selectedIndex >= 0 ? review.order[review.selectedIndex] : null;
+      var curNums = curAnchor ? sourceRefs(curAnchor, { memo: ctx.memo, refs: ctx.refInfo.refs }) : [];
+      if (curNums.indexOf(next) < 0) {
+        for (var i = 0; i < review.order.length; i++) {
+          var nums = sourceRefs(review.order[i], { memo: ctx.memo, refs: ctx.refInfo.refs });
+          if (nums.indexOf(next) >= 0) {
+            review.cleared = false;
+            review.pinned = true;
+            review.selectedIndex = i;
+            review.selected = review.order[i];
+            review.focusSourceNum = next;
+            break;
+          }
+        }
+      }
+    }
+    syncMemoReviewInPlace({ scroll: next > 0 });
+  }
+
   function reviewWindow(m, j) {
+    if (review.runId !== state.runId || review.memoId !== m.id) {
+      review.runId = state.runId;
+      review.memoId = m.id;
+      review.selectedIndex = -1;
+      review.selected = null;
+      review.pinned = false;
+      review.cleared = false;
+      review.focusSourceNum = 0;
+      review.filterSourceNum = 0;
+    }
+    var mode = activeReviewMode();
     var frag = document.createDocumentFragment();
     var pipe = state.view && state.view.pipeline;
-    var bar = el('div', 'output-bar');
-    var leftBar = el('div', 'btn-row');
-    add(leftBar, el('span', 'meta', memoSubtitle(m, j)));
-    if (pipe && (pipe.workerActive || pipe.status === 'running')) {
-      add(leftBar, el('span', 'ai-mark', 'Pipeline updating…'));
-    }
-    var modes = el('div', 'modes');
-    modes.setAttribute('role', 'group');
-    modes.setAttribute('aria-label', 'Highlight mode');
-    var seg = el('div', 'segmented');
-    [['text', 'Clean'], ['confidence', 'Confidence']].forEach(function (def) {
-      var b = el('button', 'seg-btn', def[1]);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', review.mode === def[0] ? 'true' : 'false');
-      b.addEventListener('click', function () { review.mode = def[0]; C.render(true); });
-      seg.appendChild(b);
-    });
-    add(modes, seg, copyMarkdownButton(m, 'btn-secondary'));
-    add(bar, leftBar, modes);
-    frag.appendChild(bar);
-
-    if (review.mode === 'confidence') {
-      var legend = el('p', 'legend');
-      add(legend, el('span', 'mark covered', 'Accepted'), el('span', 'mark partial', 'Contested (with caveat)'));
-      frag.appendChild(legend);
-    }
-
     var layout = el('div', 'doc-layout');
-    var leftCol = el('div');
+    var leftCol = el('div', 'doc-col');
     var anchors = memoAnchors(m);
     var md = loadMarkdown(m);
     var refInfo = memoRefs(m);
-    var activeSel = !review.cleared && review.selected
-      ? anchors.filter(function (a) { return a.text === review.selected.text; })[0] || null
-      : null;
-    if (!activeSel && !review.cleared && anchors.length) {
-      activeSel = anchors[0];
-    }
 
     var canvas = el('div', 'doc-canvas');
     canvas.id = 'doc';
-    var page = el('div', 'page');
+    var page = el('article', 'page');
+    page.setAttribute('aria-labelledby', 'memo-doc-title');
     var hoverCard = el('div', 'claim-hover-card');
     hoverCard.id = 'claim-hover-card';
+    hoverCard.setAttribute('role', 'region');
+    hoverCard.setAttribute('aria-label', 'Claim source preview');
     hoverCard.hidden = true;
     hoverCard.addEventListener('mouseenter', function () {
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
     });
     hoverCard.addEventListener('mouseleave', function () {
-      if (hoverHideTimer) clearTimeout(hoverHideTimer);
-      hoverHideTimer = setTimeout(function () { hoverCard.hidden = true; }, 120);
+      scheduleHoverHide(120);
+    });
+    hoverCard.addEventListener('focusin', function () {
+      if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+    });
+    hoverCard.addEventListener('focusout', function (e) {
+      if (e.relatedTarget && (hoverCard.contains(e.relatedTarget) || e.relatedTarget === review.hoverTrigger)) return;
+      scheduleHoverHide(120);
     });
 
     var used = {};
     review.order = [];
+    review.sections = [];
+    review.hoverTrigger = null;
+
+    var caveatIndices = [];
+    var singleCount = 0;
+    var gapCount = 0;
+    var sourceClaimCounts = {};
+
     if (md.state === 'ready') {
-      var selectAnchor = function (anchor, sourceNum) {
-        var same = review.pinned && activeSel && activeSel.text === anchor.text && (!sourceNum || review.focusSourceNum === sourceNum);
-        review.cleared = Boolean(same);
-        review.pinned = !same;
-        review.selected = same ? null : anchor;
-        review.focusSourceNum = same ? 0 : (sourceNum || 0);
-        if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-        C.render(true);
-      };
       var renderCtx = {
         memo: m,
         journey: j,
         anchors: anchors,
         used: used,
-        mode: review.mode,
-        selected: activeSel,
-        pinned: review.pinned,
+        mode: mode,
         order: review.order,
+        sections: review.sections,
         refs: refInfo.refs,
         byNum: refInfo.byNum,
+        sourceCount: refInfo.list.length,
         subtitle: memoSubtitle(m, j),
         judgements: true,
-        select: selectAnchor,
-        hover: function (anchor, targetEl) {
+        select: function (idx, sourceNum) {
+          selectClaimByIndex(idx, sourceNum, { forceSelect: Boolean(sourceNum) });
+        },
+        hover: function (anchor, idx, targetEl) {
+          if (suppressFocusHover) return;
           if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-          populateHoverCard(hoverCard, anchor, renderCtx);
+          if (review.hoverTrigger && review.hoverTrigger !== targetEl) {
+            review.hoverTrigger.removeAttribute('aria-controls');
+          }
+          review.hoverTrigger = targetEl;
+          targetEl.setAttribute('aria-controls', 'claim-hover-card');
+          populateHoverCard(hoverCard, anchor, idx, renderCtx);
           hoverCard.hidden = false;
           var pageRect = page.getBoundingClientRect();
           var spanRect = targetEl.getBoundingClientRect();
           if (pageRect.width > 0 && spanRect.height > 0) {
-            var top = (spanRect.bottom - pageRect.top) + 8;
+            var cardHeight = hoverCard.offsetHeight || 168;
+            var viewH = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 900;
+            var spaceBelow = viewH - spanRect.bottom - 16;
+            var belowTop = (spanRect.bottom - pageRect.top) + 8;
+            var aboveTop = (spanRect.top - pageRect.top) - cardHeight - 8;
+            var top = (spaceBelow < cardHeight && aboveTop >= 12) ? aboveTop : belowTop;
             var maxLeft = Math.max(24, pageRect.width - 384);
             var left = Math.max(24, Math.min(spanRect.left - pageRect.left, maxLeft));
             hoverCard.style.top = Math.round(top) + 'px';
@@ -2283,47 +2740,250 @@
           }
         },
         unhover: function () {
-          if (hoverHideTimer) clearTimeout(hoverHideTimer);
-          hoverHideTimer = setTimeout(function () { hoverCard.hidden = true; }, 160);
+          scheduleHoverHide(160);
         }
       };
+
       var rendered = renderMarkdown(md.text, renderCtx);
-      if (!review.selected && !review.cleared && review.order.length) {
-        activeSel = review.order[0];
-        review.selected = activeSel;
+
+      review.order.forEach(function (anchor, idx) {
+        if (anchorHasCaveat(anchor, m)) caveatIndices.push(idx);
+        if (anchorIsSingleOrLow(anchor, m)) singleCount += 1;
+        if (anchorShade(anchor, m) === 'shade-gap') gapCount += 1;
+        sourceRefs(anchor, renderCtx).forEach(function (n) {
+          sourceClaimCounts[n] = (sourceClaimCounts[n] || 0) + 1;
+        });
+      });
+
+      if (review.cleared) {
+        review.selectedIndex = -1;
+        review.selected = null;
+      } else if (review.selectedIndex >= 0 && review.selectedIndex < review.order.length) {
+        review.selected = review.order[review.selectedIndex];
+      } else if (review.selected) {
+        var foundIdx = -1;
+        for (var oi = 0; oi < review.order.length; oi++) {
+          if (review.order[oi].text === review.selected.text) { foundIdx = oi; break; }
+        }
+        review.selectedIndex = foundIdx >= 0 ? foundIdx : (review.order.length ? 0 : -1);
+        review.selected = review.selectedIndex >= 0 ? review.order[review.selectedIndex] : null;
+      } else if (review.order.length) {
+        review.selectedIndex = 0;
+        review.selected = review.order[0];
       }
+
       if (refInfo.list.length) {
-        var notes = el('section');
+        var notes = el('section', 'memo-sources');
+        notes.id = 'memo-sec-sources';
+        notes.setAttribute('aria-labelledby', 'h-memo-sec-sources');
+        var notesH = el('h4', null, 'Sources');
+        notesH.id = 'h-memo-sec-sources';
         var ol = el('ol', 'endnotes');
         refInfo.list.forEach(function (s, i) {
-          var li = el('li');
-          li.id = 'src-' + (i + 1);
-          var titleText = s.title || ('Source ' + (i + 1));
-          var linkNode = sourceAccessLink(j, s.url, titleText);
-          var pubNorm = String(s.publisher || '').replace(/^www\./i, '').toLowerCase();
-          var titleNorm = String(titleText).replace(/^www\./i, '').toLowerCase();
-          var metaText = [pubNorm && pubNorm !== titleNorm ? s.publisher : '', s.publishedAt ? s.publishedAt.slice(0, 10) : ''].filter(Boolean).join(' · ');
-          add(li, linkNode || document.createTextNode(titleText), metaText ? ' — ' : null, metaText ? el('span', 'meta', metaText) : null);
+          var num = i + 1;
+          var rec = resolveSourceRecord(j, s);
+          var titleInfo = splitTestPrefix(rec.title);
+          var li = el('li', 'endnote-item');
+          li.id = 'src-' + num;
+
+          var main = el('span', 'endnote-main');
+          if (titleInfo.isTest) add(main, el('span', 'test-pill', 'Test'));
+          var titleNode = null;
+          if (/^https?:\/\//i.test(rec.url || '')) {
+            titleNode = sourceAccessLink(j, rec.url, titleInfo.clean);
+          } else if (rec.canInspect) {
+            titleNode = C.linkButton(titleInfo.clean, function () {
+              openMemoSourceInspector(j, s, titleInfo.clean);
+            });
+          } else {
+            titleNode = el('span', null, titleInfo.clean);
+          }
+          main.appendChild(titleNode);
+
+          var pubNorm = String(rec.publisher || '').replace(/^www\./i, '').toLowerCase();
+          var titleNorm = String(titleInfo.clean || '').replace(/^www\./i, '').toLowerCase();
+          var pubLabel = (pubNorm && pubNorm !== titleNorm) ? rec.publisher : '';
+          var dateLabel = rec.publishedAt ? rec.publishedAt.slice(0, 10) : '';
+          if (pubLabel || dateLabel) {
+            var metaSpan = el('span', 'meta endnote-meta');
+            var pieces = [pubLabel, dateLabel].filter(Boolean).join(' · ');
+            metaSpan.textContent = ' — ' + pieces;
+            main.appendChild(metaSpan);
+          }
+
+          var actions = el('span', 'endnote-actions');
+          if (!/^https?:\/\//i.test(rec.url || '') && rec.canInspect) {
+            var inspBtn = el('button', 'btn-link endnote-inspect', 'Inspect source');
+            inspBtn.type = 'button';
+            inspBtn.addEventListener('click', function () {
+              openMemoSourceInspector(j, s, titleInfo.clean);
+            });
+            actions.appendChild(inspBtn);
+          }
+          var claimCount = sourceClaimCounts[num] || 0;
+          if (claimCount > 0) {
+            var fltBtn = el('button', 'endnote-filter', 'Highlight ' + plural(claimCount, 'claim'));
+            fltBtn.type = 'button';
+            fltBtn.setAttribute('data-source-num', String(num));
+            fltBtn.setAttribute('aria-pressed', review.filterSourceNum === num ? 'true' : 'false');
+            fltBtn.addEventListener('click', function () { toggleSourceFilter(num); });
+            actions.appendChild(fltBtn);
+          }
+          add(li, main, actions.childNodes.length ? actions : null);
           ol.appendChild(li);
         });
-        add(notes, el('h4', null, 'Sources'), ol);
+        add(notes, notesH, ol);
         rendered.appendChild(notes);
+        review.sections.push({ id: notes.id, title: 'Sources' });
       }
       page.appendChild(rendered);
       page.appendChild(hoverCard);
     } else if (md.state === 'loading') {
+      review.selectedIndex = -1;
+      review.selected = null;
       add(page, add(el('div', 'doc-empty'), el('p', null, 'Loading memo text…')));
     } else {
+      review.selectedIndex = -1;
+      review.selected = null;
       add(page, add(el('div', 'doc-empty'), el('p', null, 'Memo Markdown could not be loaded. Open the memo record from Verification & provenance.')));
     }
+
+    review.activeContext = {
+      memo: m,
+      journey: j,
+      refInfo: refInfo,
+      caveatIndices: caveatIndices,
+      sourceClaimCounts: sourceClaimCounts
+    };
+
+    var toolbar = el('div', 'review-toolbar');
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', 'Memo review controls');
+
+    var rowMain = el('div', 'review-toolbar-main');
+    var navGroup = el('div', 'review-nav-group');
+    var posEl = el('span', 'meta figures review-claim-pos');
+    posEl.id = 'review-claim-pos';
+
+    var prevBtn = el('button', 'btn-ghost btn-sm', 'Prev');
+    prevBtn.id = 'btn-prev-claim';
+    prevBtn.type = 'button';
+    prevBtn.title = 'Previous claim (K)';
+    prevBtn.addEventListener('click', function () { stepClaim(-1); });
+
+    var nextBtn = el('button', 'btn-ghost btn-sm', 'Next');
+    nextBtn.id = 'btn-next-claim';
+    nextBtn.type = 'button';
+    nextBtn.title = 'Next claim (J)';
+    nextBtn.addEventListener('click', function () { stepClaim(1); });
+
+    add(navGroup, posEl, prevBtn, nextBtn);
+
+    if (caveatIndices.length) {
+      var cavBtn = el('button', 'btn-ghost btn-sm review-caveat-btn', 'Next caveat (' + caveatIndices.length + ')');
+      cavBtn.id = 'btn-next-caveat';
+      cavBtn.type = 'button';
+      cavBtn.addEventListener('click', jumpNextCaveat);
+      navGroup.appendChild(cavBtn);
+    }
+
+    if (review.sections.length > 1) {
+      var secSel = el('select', 'review-section-jump');
+      secSel.id = 'review-section-jump';
+      secSel.setAttribute('aria-label', 'Jump to section');
+      add(secSel, el('option', null, 'Jump to section…'));
+      secSel.firstChild.value = '';
+      review.sections.forEach(function (sec) {
+        var opt = el('option', null, sec.title);
+        opt.value = sec.id;
+        secSel.appendChild(opt);
+      });
+      secSel.addEventListener('change', function () {
+        var targetId = secSel.value;
+        if (!targetId) return;
+        var target = document.getElementById(targetId);
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        secSel.selectedIndex = 0;
+      });
+      navGroup.appendChild(secSel);
+    }
+
+    var legend = el('div', 'review-legend');
+    legend.id = 'review-legend';
+    legend.hidden = mode !== 'confidence';
+
+    var cavItem = el('span', 'review-legend-item');
+    var cavSw = el('span', 'ev-swatch ev-swatch-caveat');
+    cavSw.setAttribute('aria-hidden', 'true');
+    add(cavItem, cavSw, document.createTextNode('Caveat (' + caveatIndices.length + ')'));
+
+    var singleItem = el('span', 'review-legend-item');
+    var singleSw = el('span', 'ev-swatch ev-swatch-single');
+    singleSw.setAttribute('aria-hidden', 'true');
+    add(singleItem, singleSw, document.createTextNode('Single / low (' + singleCount + ')'));
+    add(legend, cavItem, singleItem);
+
+    if (gapCount > 0) {
+      var gapItem = el('span', 'review-legend-item');
+      var gapSw = el('span', 'ev-swatch ev-swatch-gap');
+      gapSw.setAttribute('aria-hidden', 'true');
+      add(gapItem, gapSw, document.createTextNode('Gap (' + gapCount + ')'));
+      legend.appendChild(gapItem);
+    }
+
+    var actionsGroup = el('div', 'review-actions-group');
+    if (pipe && (pipe.workerActive || pipe.status === 'running')) {
+      add(actionsGroup, el('span', 'ai-mark', 'Pipeline updating…'));
+    }
+    var modes = el('div', 'modes');
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', 'Reading mode');
+    var seg = el('div', 'segmented');
+    [['text', 'Read'], ['confidence', 'Evidence overlay']].forEach(function (def) {
+      var b = el('button', 'seg-btn', def[1]);
+      b.type = 'button';
+      b.setAttribute('data-review-mode', def[0]);
+      b.setAttribute('aria-pressed', mode === def[0] ? 'true' : 'false');
+      b.addEventListener('click', function () { syncReviewModeInPlace(def[0]); });
+      seg.appendChild(b);
+    });
+    add(modes, seg);
+    add(actionsGroup, legend, modes, copyMarkdownButton(m, 'btn-secondary btn-sm'));
+    add(rowMain, navGroup, actionsGroup);
+    toolbar.appendChild(rowMain);
+
+    var rowSub = el('div', 'review-toolbar-sub');
+    rowSub.hidden = true;
+    var filterRow = el('div', 'review-source-filter');
+    filterRow.id = 'review-source-filter';
+    filterRow.hidden = true;
+    rowSub.appendChild(filterRow);
+    toolbar.appendChild(rowSub);
+
     canvas.appendChild(page);
     leftCol.appendChild(canvas);
 
-    var side = el('aside', 'side');
-    side.setAttribute('aria-label', 'Publication and quote inspector');
-    add(side, publishBox(m), quoteInspector(m, j, activeSel, refInfo), verificationDrawer(m));
+    var side = el('aside', 'side review-pillar');
+    side.setAttribute('aria-label', 'Evidence inspector and publication controls');
+    var pillarBody = el('div', 'pillar-body');
+    pillarBody.appendChild(quoteInspector(m, j, review.selected, refInfo));
+    var pillarDock = el('div', 'pillar-dock');
+    if (m.limitedEvidence) {
+      var limBanner = el('div', 'memo-banner');
+      limBanner.setAttribute('role', 'note');
+      var srcCount = refInfo.list.length;
+      var limDetail = srcCount
+        ? ('Based on ' + plural(srcCount, 'assured source') + '; inspect flagged and single-source claims before publishing.')
+        : 'Based on a narrow source set; inspect flagged and single-source claims before publishing.';
+      add(limBanner, el('strong', null, 'Limited evidence base'), el('span', null, limDetail));
+      pillarDock.appendChild(limBanner);
+    }
+    add(pillarDock, verificationDrawer(m), publishBox(m));
+    add(side, pillarBody, pillarDock);
     add(layout, leftCol, side);
-    frag.appendChild(layout);
+    add(frag, toolbar, layout);
+
+    syncMemoReviewInPlace({ root: frag, skipInspector: true });
     return frag;
   }
 
@@ -2331,29 +2991,32 @@
     var order = review.order || [];
     if (e.key === 'Escape') {
       var hc = document.getElementById('claim-hover-card');
-      if (hc) hc.hidden = true;
+      if (hc && !hc.hidden) {
+        e.preventDefault();
+        hideHoverCard(true);
+        return;
+      }
+      if (review.filterSourceNum) {
+        e.preventDefault();
+        review.filterSourceNum = 0;
+        syncMemoReviewInPlace({});
+        return;
+      }
       if (review.selected || !review.cleared) {
+        e.preventDefault();
+        review.selectedIndex = -1;
         review.selected = null;
         review.pinned = false;
         review.cleared = true;
         review.focusSourceNum = 0;
-        C.render(true);
+        syncMemoReviewInPlace({});
       }
       return;
     }
     var stepDir = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0;
     if (!stepDir || !order.length) return;
     e.preventDefault();
-    var at = -1;
-    order.forEach(function (a, i) { if (review.selected && a.text === review.selected.text && at < 0) at = i; });
-    var next = at < 0 ? (stepDir > 0 ? 0 : order.length - 1) : Math.max(0, Math.min(order.length - 1, at + stepDir));
-    review.cleared = false;
-    review.pinned = true;
-    review.selected = order[next];
-    review.focusSourceNum = 0;
-    C.render(true);
-    var node = document.querySelector('.page .claim[aria-pressed="true"]');
-    if (node && node.scrollIntoView) node.scrollIntoView({ block: 'nearest' });
+    stepClaim(stepDir, { focusClaim: true });
   };
 
   var EVENT_LABELS = {

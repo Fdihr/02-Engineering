@@ -590,6 +590,57 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(view["journey"]["memo"]["organizationalImplications"]["overallRelevance"], "direct")
         self.assertEqual(view["journey"]["memo"]["organizationalImplications"]["pathways"][0]["contextCards"][0]["id"], "tech-remote-ot-access")
 
+    def test_memo_note_index_resolves_seerist_lead_title_and_publisher(self):
+        docs = {
+            "discoveries/dp-1/discovery-results.json": {
+                "researchQuestionId": "rq-1",
+                "candidates": [
+                    {
+                        "providerItemId": "test-seerist-ana-01",
+                        "title": "[TEST] Seerist analysis on Baltic energy targeting",
+                        "providerTimestamp": "2026-11-04T09:00:00Z",
+                        "score": 8,
+                    }
+                ],
+            },
+            "assurance/snap-seerist/source-note-reviewed.json": {
+                "id": "note-seerist-1",
+                "candidateId": "test-seerist-ana-01",
+                "sourceIdentity": {"publisherHost": "app.seerist.com"},
+                "inScopeObservations": [
+                    {"observationId": "obs-1", "text": "Baltic operators logged reconnaissance.", "quote": "Baltic operators logged reconnaissance."}
+                ],
+            },
+            "synthesis/records/b1/synthesis-build-record.json": {
+                "recordedAt": "2026-11-05T10:00:00Z",
+                "synthesis": {
+                    "sourceNoteIds": ["note-seerist-1"],
+                    "claims": [
+                        {
+                            "id": "c1",
+                            "statement": "Baltic operators logged reconnaissance.",
+                            "supportingSourceNoteIds": ["note-seerist-1"],
+                        }
+                    ],
+                },
+            },
+            "memo/m1/memo.json": {
+                "id": "m1",
+                "createdAt": "2026-11-05T11:00:00Z",
+                "status": "draft",
+                "version": 1,
+                "lineage": {"buildRecord": {"artifactRef": "runs/r/synthesis/records/b1/synthesis-build-record.json"}},
+                "bluf": [{"text": "Baltic operators logged reconnaissance.", "claimIds": ["c1"]}],
+            },
+        }
+        view = build_run_view("r", [file_entry(p) for p in docs], [{"relPath": p, "value": v} for p, v in docs.items()], [], "t")
+        sources = view["journey"]["memo"]["claims"]["c1"]["sources"]
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["title"], "[TEST] Seerist analysis on Baltic energy targeting")
+        self.assertEqual(sources[0]["publisher"], "Seerist")
+        self.assertEqual(sources[0]["candidateId"], "test-seerist-ana-01")
+        self.assertEqual(sources[0]["publishedAt"], "2026-11-04T09:00:00Z")
+
 
 if __name__ == "__main__":
     unittest.main()

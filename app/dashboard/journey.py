@@ -185,8 +185,13 @@ def _leads_and_discoveries(full: dict[str, Any]) -> tuple[dict[str, dict[str, An
     return leads, discoveries
 
 
-def _note_index(full: dict[str, Any], candidates: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _note_index(
+    full: dict[str, Any],
+    candidates: dict[str, dict[str, Any]],
+    leads: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
     notes: dict[str, dict[str, Any]] = {}
+    lead_map = leads or {}
     for rel in sorted(full):
         match = SOURCE_NOTE.match(rel)
         if not match:
@@ -195,7 +200,11 @@ def _note_index(full: dict[str, Any], candidates: dict[str, dict[str, Any]]) -> 
         note_id = _txt(value.get("id"))
         if not note_id:
             continue
-        candidate = candidates.get(_txt(value.get("candidateId")), {})
+        cid = _txt(value.get("candidateId"))
+        candidate = candidates.get(cid, {})
+        lead = lead_map.get(cid, {})
+        source_identity = _rec(value.get("sourceIdentity"))
+        publisher_host = _txt(source_identity.get("publisherHost"))
         observations = {}
         for group in ("inScopeObservations", "outOfIrObservations"):
             for obs in _arr(value.get(group)):
@@ -209,15 +218,19 @@ def _note_index(full: dict[str, Any], candidates: dict[str, dict[str, Any]]) -> 
                         "attribution": _txt(obs.get("attribution")),
                         "attributedTo": _txt(obs.get("attributedTo")),
                     }
+        publisher = _txt(candidate.get("publisher")) or (
+            "Seerist" if lead and publisher_host in ("", "app.seerist.com") else publisher_host
+        )
         notes[note_id] = {
             "noteId": note_id,
             "relPath": rel,
             "snapshotId": match.group(1),
             "reviewStatus": match.group(2),
-            "candidateId": _txt(value.get("candidateId")),
-            "title": _txt(candidate.get("title")) or _txt(_rec(value.get("sourceIdentity")).get("publisherHost")) or match.group(1),
-            "url": _txt(candidate.get("url")),
-            "publisher": _txt(candidate.get("publisher")) or _txt(_rec(value.get("sourceIdentity")).get("publisherHost")),
+            "candidateId": cid,
+            "title": _txt(candidate.get("title")) or _txt(lead.get("title")) or publisher_host or match.group(1),
+            "url": _txt(candidate.get("url")) or _txt(lead.get("sourceUrl")),
+            "publisher": publisher,
+            "publishedAt": _txt(candidate.get("publishedAt")) or _txt(lead.get("providerTimestamp")),
             "observations": observations,
         }
     return notes
@@ -466,7 +479,8 @@ def _memo_view(run_id: str, full: dict[str, Any], rounds: list[dict[str, Any]], 
                 sources.append({"noteId": note_id, "title": note_id, "url": "", "publisher": "", "quotes": []})
                 continue
             quotes = [note["observations"][o] for o in claim["observationIds"] if o in note["observations"]]
-            sources.append({"noteId": note_id, "title": note["title"], "url": note["url"], "publisher": note["publisher"],
+            sources.append({"noteId": note_id, "candidateId": note["candidateId"], "title": note["title"], "url": note["url"],
+                            "publisher": note["publisher"], "publishedAt": note["publishedAt"],
                             "reviewStatus": note["reviewStatus"], "quotes": quotes})
         claims[claim["claimId"]] = {
             **{k: claim[k] for k in ("statement", "kind", "confidence", "status", "singleSource", "alias")},
@@ -836,7 +850,7 @@ def build_journey(run_id: str, full: dict[str, Any], parts: dict[str, Any],
     panel1 = parts["panel1"]
     leads, discoveries = _leads_and_discoveries(full)
     candidates_by_id = {c["candidateId"]: c for c in parts["evidenceReview"]}
-    notes = _note_index(full, candidates_by_id)
+    notes = _note_index(full, candidates_by_id, leads)
     rounds, next_build = _rounds(run_id, full, parts["adjudications"], parts["aiQueue"])
     current_round = rounds[-1] if rounds else None
     rows = _source_rows(full, leads, parts["evidenceReview"], parts["relevanceQueue"], parts["assuranceReviews"],
